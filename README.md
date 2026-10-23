@@ -251,5 +251,5 @@ counsel in your jurisdiction.
 
 ---
 
-<sub>Scelo is a project of [Intelligent Actuaries (Pty) Ltd](https://intelligentactuaries.com).
-Public methodology, private mandate.</sub>
+<sub>Scelo is a project of [Intelligent Actuaries (Pty) Ltd](https://intelligentactuaries.com),
+an AI research lab for actuarial science.</sub>
