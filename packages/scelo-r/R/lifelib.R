@@ -177,8 +177,14 @@ sc_normalise_model_points <- function(df) {
   if (!requireNamespace("reticulate", quietly = TRUE)) stop(paste0("package 'reticulate' is not installed. ", .SC_LIFELIB_HOW), call. = FALSE)
   want <- Sys.getenv("SCELO_LIFELIB_PYTHON", unset = "")
   if (nzchar(want) && !isTRUE(reticulate::py_available(initialize = FALSE))) reticulate::use_python(want, required = TRUE)
+  # A Python that will not start is not a missing package. py_available()
+  # only answers FALSE; py_config() says why (a libpython the loader refuses …).
+  if (!isTRUE(tryCatch(reticulate::py_available(initialize = TRUE), error = function(e) FALSE))) {
+    why <- tryCatch({ reticulate::py_config(); "no usable Python was found" }, error = function(e) conditionMessage(e))
+    stop(paste0("reticulate could not start Python (", why, "). Point SCELO_LIFELIB_PYTHON (or reticulate::use_python()) at another Python. ", .SC_LIFELIB_HOW), call. = FALSE)
+  }
   ok <- tryCatch(reticulate::py_module_available("lifelib") && reticulate::py_module_available("modelx"), error = function(e) FALSE)
-  if (!ok) stop(paste0("lifelib / modelx are not installed: pip install scelo[life] (pins lifelib==", SC_LIFELIB_VERSION, ", modelx==", SC_MODELX_VERSION, "). ", .SC_LIFELIB_HOW), call. = FALSE)
+  if (!isTRUE(ok)) stop(paste0("lifelib / modelx are not installed: pip install scelo[life] (pins lifelib==", SC_LIFELIB_VERSION, ", modelx==", SC_MODELX_VERSION, "). ", .SC_LIFELIB_HOW), call. = FALSE)
   lifelib <- reticulate::import("lifelib", convert = FALSE)
   mx <- reticulate::import("modelx", convert = FALSE)
   version <- tryCatch(as.character(reticulate::py_to_r(reticulate::py_get_attr(lifelib, "__version__"))), error = function(e) "?")

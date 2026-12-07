@@ -1,3 +1,9 @@
+# scelo 0.1.1
+
+* `sc_tab()` names a column that is not in the data, instead of returning an empty table (one-way) or failing with "invalid 'length.out' value" (two-way).
+* `sc_fairness_audit()` names a text column it cannot use and says what to pass (a 0/1 indicator), instead of "need at least 10 complete rows".
+* `sc_lifelib_run()` says why reticulate could not start Python (for example a `libpython` the system loader refuses), instead of reporting lifelib as not installed.
+
 # scelo 0.1.0
 
 First release: the Scelo IDE brain layer as an R package.

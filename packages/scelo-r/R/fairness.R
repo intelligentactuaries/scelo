@@ -137,6 +137,8 @@ sc_fairness_audit <- function(df, pred, protected, legitimate) {
     if (length(missing)) stop(sprintf("column \"%s\" is not in the data (have: %s)", missing[1], paste(names(df), collapse = ", ")), call. = FALSE)
     d <- as.data.frame(lapply(df[cols], .sc_num_or_na), stringsAsFactors = FALSE)
     names(d) <- cols
+    for (c in cols) if (all(is.na(d[[c]])) && any(!is.na(df[[c]])))
+      stop(sprintf('column "%s" is not numeric: sc_fairness_audit needs numbers, so pass a protected group as a 0/1 indicator (df$%s_flag <- as.integer(df$%s == "...")) or a numeric proxy', c, c, c), call. = FALSE)
     d <- d[stats::complete.cases(d), , drop = FALSE]
     if (nrow(d) < 10) stop("need at least 10 complete rows", call. = FALSE)
     p <- d[[pred]]

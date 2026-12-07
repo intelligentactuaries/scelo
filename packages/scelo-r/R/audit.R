@@ -96,4 +96,4 @@ sc_enable_audit <- function(on = TRUE) {
   invisible(on)
 }
 
-.sc_version <- function() tryCatch(as.character(utils::packageVersion("scelo")), error = function(e) "0.1.0")
+.sc_version <- function() tryCatch(as.character(utils::packageVersion("scelo")), error = function(e) "0.1.1")

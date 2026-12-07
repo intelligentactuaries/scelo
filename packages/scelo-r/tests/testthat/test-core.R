@@ -96,6 +96,8 @@ test_that("tab, corr, outliers", {
   t <- sc_tab(df, "line")
   expect_equal(sum(t$pct), 100)
   expect_equal(sc_tab(df, "line", "sex")["Sum", "Sum"], 79)
+  expect_error(sc_tab(df, "Region"), 'column "Region" is not in the data')
+  expect_error(sc_tab(df, "line", "active"), 'column "active" is not in the data')
   expect_true(nrow(sc_corr(df)) >= 3)
   expect_equal(nrow(sc_outliers(df, "paid")) + nrow(sc_inliers(df, "paid")), nrow(df))
 })

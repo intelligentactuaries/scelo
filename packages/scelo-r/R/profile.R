@@ -275,6 +275,7 @@ sc_missing <- function(df) {
 #' sc_tab(sc_sample("claims"), "line")
 #' @export
 sc_tab <- function(df, col, by = NULL, pct = FALSE) {
+  for (c in c(col, by)) if (!c %in% names(df)) stop(sprintf('column "%s" is not in the data (have: %s)', c, paste(names(df), collapse = ", ")), call. = FALSE)
   if (is.null(by)) {
     t <- table(df[[col]], useNA = "ifany")
     t <- sort(t, decreasing = TRUE)

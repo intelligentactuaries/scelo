@@ -64,6 +64,8 @@ test_that("the audit validates its input", {
   df <- data.frame(age = 1:8, prot = rep(0:1, 4), score = 1:8)
   expect_error(sc_fairness_audit(df, "score", "prot", "age"), "need at least 10 complete rows")
   expect_error(sc_fairness_audit(df, "score", "prot", "income"), 'column "income" is not in the data')
+  txt <- data.frame(age = 1:40, race = rep(c("a", "b"), 20), score = seq(0, 1, length.out = 40))
+  expect_error(sc_fairness_audit(txt, "score", "race", "age"), 'column "race" is not numeric')
   set.seed(9)
   clean <- data.frame(age = stats::runif(200, 18, 70), prot = stats::rbinom(200, 1, 0.5))
   clean$score <- 2 * clean$age

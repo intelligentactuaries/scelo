@@ -1,7 +1,7 @@
 Package: scelo
 Type: Package
 Title: Soft Data, Tools, Hard Data: The Scelo Workbench for Actuaries Who Write Code
-Version: 0.1.0
+Version: 0.1.1
 Authors@R: c(
     person("Ali", "Denewade", email = "scelo@intelligentactuaries.com", role = c("aut", "cre")),
     person("Intelligent Actuaries (Pty) Ltd", role = c("cph", "fnd")))
