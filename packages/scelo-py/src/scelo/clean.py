@@ -364,7 +364,7 @@ def _near_duplicate(top: List[Tuple[str, int]], non_missing: int) -> Optional[Tu
 
 def parse_number_vec(s: pd.Series) -> pd.Series:
     """Vectorised :func:`parse_number` over a Series of strings: float where parseable, NaN otherwise."""
-    t = s.astype("string").str.strip()
+    t = s.astype(TEXT).str.strip()
     t = t.str.replace(_DASH_RE.pattern, "-", regex=True)
     paren = (t.str.len() >= 2) & t.str.startswith("(") & t.str.endswith(")")
     t = t.where(~paren.fillna(False), t.str.slice(1, -1).str.strip())
@@ -377,6 +377,13 @@ def parse_number_vec(s: pd.Series) -> pd.Series:
     v = pd.to_numeric(t.where(~bad).astype(object), errors="coerce").astype(float)
     v[~np.isfinite(v)] = np.nan
     return v.where(~paren.fillna(False), -v).astype(float)
+
+
+# The text dtype the vectorised parsers work in: pandas' Python-backed
+# string, whatever ``mode.string_storage`` says. With Arrow storage (the
+# default in pandas 3 when pyarrow is installed) ``map`` returns pd.NA for a
+# None and pandas 2.x hands regexes to RE2, which has no lookahead.
+TEXT = pd.StringDtype("python")
 
 
 _P_ISO_V = r"^(\d{4})-(\d{1,2})-(\d{1,2})(?:[T ]\d.*)?$"
@@ -402,7 +409,7 @@ def _valid_vec(y: pd.Series, m: pd.Series, d: pd.Series) -> pd.Series:
 
 def date_parts_vec(s: pd.Series, day_first: bool = False) -> pd.DataFrame:
     """Vectorised :func:`parse_date` for date-only cells: columns year / month / day (NaN where not a date)."""
-    t = s.astype("string").str.strip()
+    t = s.astype(TEXT).str.strip()
     n = len(t)
     y = pd.Series(np.nan, index=t.index, dtype=float)
     m = y.copy()
@@ -430,16 +437,19 @@ def date_parts_vec(s: pd.Series, day_first: bool = False) -> pd.DataFrame:
         y[ok], m[ok], d[ok] = yy[ok], mm[ok], dd[ok]
     rest = t[y.isna() & lenok & _bool(t.str.contains(r"[A-Za-z]{3,9}", regex=True))]
     if len(rest):
-        parts = rest.map(lambda v: _date_parts(str(v), day_first))
-        for idx, p in parts.items():
-            if p:
+        # Loop over plain objects, not ``rest.map``: on an Arrow-backed string
+        # Series (pandas 3 with pyarrow) map turns the ``None`` of a non-date
+        # into pd.NA, whose truth value raises.
+        for idx, v in rest.astype(object).items():
+            p = _date_parts(str(v), day_first)
+            if p is not None:
                 y[idx], m[idx], d[idx] = p
     return pd.DataFrame({"year": y, "month": m, "day": d})
 
 
 def date_shaped_vec(s: pd.Series) -> pd.Series:
     """Vectorised ``is date-shaped``: an ISO timestamp with a valid time, or any of the date-only forms (timestamps with an invalid time are not dates, as in the IDE)."""
-    t = s.astype("string").str.strip()
+    t = s.astype(TEXT).str.strip()
     lenok = _bool(t.str.len().between(6, 35))
     ts = t.str.extract(_ISO_TIMESTAMP_RE.pattern)
     is_ts = _bool(ts[0].notna()) & lenok
@@ -455,15 +465,19 @@ def date_shaped_vec(s: pd.Series) -> pd.Series:
     return _bool(shaped)
 
 
+# ``format="ISO8601"`` arrived in pandas 2.0; 1.5 infers ISO strings itself.
+_ISO_FORMAT = {"format": "ISO8601"} if int(pd.__version__.split(".")[0]) >= 2 else {}
+
+
 def parse_date_vec(s: pd.Series, day_first: bool = False) -> pd.Series:
     """Vectorised :func:`parse_date`: datetime64 Series (NaT where not a date). ISO timestamps keep their time; offsets are converted to UTC."""
-    t = s.astype("string").str.strip()
+    t = s.astype(TEXT).str.strip()
     out = pd.Series(pd.NaT, index=t.index, dtype="datetime64[ns]")
     ts = t.str.extract(_ISO_TIMESTAMP_RE.pattern)
     is_ts = _bool(ts[0].notna()) & _bool(t.str.len().between(6, 35))
     if is_ts.any():
         vals = t[is_ts].astype(object).str.replace(" ", "T", n=1, regex=False)
-        parsed = pd.to_datetime(vals, errors="coerce", utc=True, format="ISO8601").dt.tz_localize(None)
+        parsed = pd.to_datetime(vals, errors="coerce", utc=True, **_ISO_FORMAT).dt.tz_localize(None)
         yy, mm, dd, hh, mi = (_numf(ts[k][is_ts]) for k in range(5))
         ss = _numf(ts[5][is_ts]).fillna(0)
         ok = _valid_vec(yy, mm, dd) & _bool((hh <= 23) & (mi <= 59) & (ss <= 59))
@@ -488,7 +502,7 @@ class _TextInfo:
         col = col.astype(object)
         mask = _str_mask(col)
         vc = col[mask].value_counts() if mask.any() else pd.Series(dtype=int)
-        self.uniq = pd.Series(vc.index.astype(object), dtype="string")
+        self.uniq = pd.Series(vc.index.astype(object), dtype=TEXT)
         self.counts = pd.Series(vc.to_numpy(), dtype=int)
         self.n_str = int(self.counts.sum())
         self.stripped = self.uniq.str.strip()
@@ -665,7 +679,7 @@ def booleans(df: pd.DataFrame, columns: Optional[Sequence[str]] = None) -> pd.Da
     cols = list(columns) if columns is not None else [c for c in out.columns if is_text(out[c]) and _bool_candidate_info(_TextInfo(out[c]))]
     for c in cols:
         def conv(u: pd.Series) -> pd.Series:
-            low = u.astype("string").str.strip().str.lower()
+            low = u.astype(TEXT).str.strip().str.lower()
             v = pd.Series(pd.NA, index=u.index, dtype="boolean")
             v[low.isin(list(TRUE_TOKENS)).fillna(False).to_numpy()] = True
             v[low.isin(list(FALSE_TOKENS)).fillna(False).to_numpy()] = False
@@ -695,7 +709,7 @@ def coerce_numeric(df: pd.DataFrame, columns: Optional[Sequence[str]] = None) ->
     for c in cols:
         def conv(u: pd.Series) -> pd.Series:
             v = parse_number_vec(u)
-            prefix = _numf(u.astype("string").str.strip().str.extract(r"^([+-]?\d+(?:\.\d+)?)")[0])
+            prefix = _numf(u.astype(TEXT).str.strip().str.extract(r"^([+-]?\d+(?:\.\d+)?)")[0])
             return v.where(v.notna(), prefix)
         out[c] = pd.to_numeric(_vec_apply(out[c], conv, keep=_is_num), errors="coerce").astype(float)
     return out
@@ -704,7 +718,13 @@ def coerce_numeric(df: pd.DataFrame, columns: Optional[Sequence[str]] = None) ->
 def recode(df: pd.DataFrame, column: str, frm: Any, to: Any) -> pd.DataFrame:
     """Replace one exact value in one column (the near-duplicate-label fix)."""
     out = df.copy()
-    out[column] = out[column].map(lambda v: to if v == frm else v)
+    def same(v: Any) -> bool:
+        try:
+            return bool(v == frm)
+        except (TypeError, ValueError):  # pd.NA == x is NA, and NA has no truth value
+            return False
+
+    out[column] = out[column].map(lambda v: to if same(v) else v)
     return out
 
 

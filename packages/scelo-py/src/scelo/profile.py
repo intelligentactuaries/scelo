@@ -42,7 +42,7 @@ def _numeric_vec(col: pd.Series) -> pd.Series:
     except AttributeError:
         return out
     if strmask.any():
-        u = pd.Series(pd.unique(obj[strmask]).astype(object), dtype="string").str.strip()
+        u = pd.Series(pd.unique(obj[strmask]).astype(object), dtype=pd.StringDtype("python")).str.strip()
         ok = u.str.match(r"^[+-]?(\d+(\.\d*)?|\.\d+)([eE][+-]?\d+)?$").fillna(False) & ~u.str.match(r"^[+-]?0\d").fillna(False)
         vals = pd.to_numeric(u.where(ok).astype(object), errors="coerce").astype(float)
         vals[~np.isfinite(vals)] = np.nan

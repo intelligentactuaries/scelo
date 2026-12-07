@@ -92,7 +92,12 @@ def fairness_audit(df: pd.DataFrame, pred: str, protected: str, legitimate: Sequ
     orthogonalised to the protected attribute.
     """
     cols = [pred, protected, *legitimate]
-    d = df[cols].apply(pd.to_numeric, errors="coerce").dropna()
+    num = df[cols].apply(pd.to_numeric, errors="coerce")
+    for c in cols:
+        if num[c].notna().sum() == 0 and df[c].notna().any():
+            raise ValueError(f'column "{c}" is not numeric: fairness_audit needs numbers, so pass a protected group as a 0/1 indicator '
+                             f'(df["{c}_flag"] = df["{c}"].eq("…").astype(int)) or a numeric proxy')
+    d = num.dropna()
     if len(d) < 10:
         raise ValueError("need at least 10 complete rows")
     p = d[pred].to_numpy(dtype=float)

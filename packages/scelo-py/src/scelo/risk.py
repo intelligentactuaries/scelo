@@ -438,8 +438,8 @@ def credibility(df: pd.DataFrame, group: Optional[str] = None, value: Optional[s
     x = pd.to_numeric(df[vcol], errors="coerce")
     d = pd.DataFrame({"g": df[g], "x": x, "w": w}).dropna()
     grp = d.groupby("g")
-    m_g = grp.apply(lambda s: np.average(s["x"], weights=s["w"]), include_groups=False) if hasattr(pd.DataFrame, "groupby") else None
     w_g = grp["w"].sum()
+    m_g = (d["x"] * d["w"]).groupby(d["g"]).sum() / w_g  # weighted group means (no groupby.apply: include_groups is pandas ≥ 2.2 only)
     n_g = grp.size()
     mu = float(np.average(d["x"], weights=d["w"]))
     # EPV (within) and VHM (between), Bühlmann–Straub estimators

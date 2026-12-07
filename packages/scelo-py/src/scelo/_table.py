@@ -76,13 +76,25 @@ class Table(pd.DataFrame):
                 lines.append(f"  hard · {h[:12]} · scelo {self.provenance.get('scelo', '?')} · {self.provenance.get('at', '')}")
         return "\n".join(lines)
 
+    def _display_frame(self) -> pd.DataFrame:
+        """The frame to render: a shallow plain copy without pandas ``attrs``.
+
+        pandas 2.x compares the ``attrs`` of the pieces it concatenates when it
+        truncates a wide or long frame for display, and the arrays and frames
+        Scelo keeps there (``t.attrs["pv"]``, the mitigated score …) make that
+        comparison raise "The truth value … is ambiguous".
+        """
+        plain = pd.DataFrame(self, copy=False)
+        plain.attrs = {}
+        return plain
+
     def __repr__(self) -> str:  # pragma: no cover - presentation
-        body = super().__repr__()
+        body = repr(self._display_frame())
         foot = self._footer()
         return body + ("\n" + foot if foot else "")
 
     def _repr_html_(self) -> Optional[str]:  # pragma: no cover - presentation
-        body = super()._repr_html_()
+        body = self._display_frame()._repr_html_()
         foot = self._footer()
         if not foot or body is None:
             return body
