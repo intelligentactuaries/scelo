@@ -25,6 +25,7 @@ import numpy as np
 import pandas as pd
 
 from ._audit import record
+from ._plain import plain, plain_frame  # noqa: F401  (re-exported for the modules that read frames)
 from ._table import Table
 
 __all__ = [

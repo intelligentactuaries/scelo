@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "scelo"
-version = "0.1.1"
+version = "0.1.2"
 description = "Scelo for Python — soft data → tools → hard data. The shortest path from a messy extract to a board-pack number, for actuaries who write code."
 readme = "README.md"
 requires-python = ">=3.9"

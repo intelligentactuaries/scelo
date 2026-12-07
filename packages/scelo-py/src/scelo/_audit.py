@@ -19,6 +19,7 @@ from typing import Any, Callable, Dict, List, Optional
 import numpy as np
 import pandas as pd
 
+from ._plain import plain, plain_frame
 from ._version import __version__
 
 _TRAIL: List[Dict[str, Any]] = []
@@ -86,14 +87,29 @@ def record(fn: str, args: Dict[str, Any], inputs: Any, output: Any, ms: float, n
     return entry
 
 
+def _plain_arg(v: Any) -> Any:
+    """Frames and series as plain columns (see _plain); lists / tuples of frames too; anything else untouched."""
+    if isinstance(v, pd.DataFrame):
+        return plain_frame(v)
+    if isinstance(v, pd.Series):
+        return plain(v)
+    if type(v) in (list, tuple) and v and any(isinstance(x, (pd.DataFrame, pd.Series)) for x in v):
+        return type(v)(_plain_arg(x) for x in v)
+    return v
+
+
 def tool(fn: Callable) -> Callable:
-    """Decorator: time the call, hash its first DataFrame-like input and its output, log it."""
+    """Decorator: read frame inputs as plain columns, time the call, hash its first DataFrame-like input and its output, log it.
+
+    Nullable, Arrow-backed and categorical columns reach the tool as the
+    numpy columns ``load`` would have made, so no tool meets pd.NA.
+    """
     sig = inspect.signature(fn)
 
     @functools.wraps(fn)
     def wrapper(*args: Any, **kwargs: Any):
         t0 = time.perf_counter()
-        out = fn(*args, **kwargs)
+        out = fn(*(_plain_arg(a) for a in args), **{k: _plain_arg(v) for k, v in kwargs.items()})
         ms = (time.perf_counter() - t0) * 1000
         if _ENABLED:
             try:

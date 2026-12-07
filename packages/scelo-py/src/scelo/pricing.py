@@ -20,6 +20,7 @@ import pandas as pd
 
 from ._alias import infer
 from ._audit import tool
+from ._plain import floats
 from ._table import Table
 
 __all__ = ["glm", "relativities", "freq_sev", "loss_ratio", "burning_cost", "lift", "gini", "GLMResult", "design_matrix", "rate_table"]
@@ -399,9 +400,9 @@ def burning_cost(df: pd.DataFrame, *, loss: Optional[str] = None, exposure: Opti
 @tool
 def lift(actual: Sequence[float], predicted: Sequence[float], bins: int = 10, exposure: Optional[Sequence[float]] = None) -> Table:
     """Lift chart: sort by prediction into ``bins`` equal-exposure bands, compare mean actual vs mean predicted per band."""
-    a = np.asarray(actual, dtype=float)
-    p = np.asarray(predicted, dtype=float)
-    w = np.ones_like(a) if exposure is None else np.asarray(exposure, dtype=float)
+    a = floats(actual)
+    p = floats(predicted)
+    w = np.ones_like(a) if exposure is None else floats(exposure)
     order = np.argsort(p)
     cw = np.cumsum(w[order]) / w.sum()
     band = np.minimum((cw * bins).astype(int), bins - 1)
@@ -423,9 +424,9 @@ def lift(actual: Sequence[float], predicted: Sequence[float], bins: int = 10, ex
 
 def gini(actual: Sequence[float], predicted: Sequence[float], exposure: Optional[Sequence[float]] = None) -> float:
     """Exposure-weighted Gini coefficient of the prediction's ordering of the actuals (0 = no discrimination)."""
-    a = np.asarray(actual, dtype=float)
-    p = np.asarray(predicted, dtype=float)
-    w = np.ones_like(a) if exposure is None else np.asarray(exposure, dtype=float)
+    a = floats(actual)
+    p = floats(predicted)
+    w = np.ones_like(a) if exposure is None else floats(exposure)
     order = np.argsort(p)
     a, w = a[order], w[order]
     cum_w = np.cumsum(w) / w.sum()

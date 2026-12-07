@@ -20,6 +20,7 @@ import numpy as np
 import pandas as pd
 
 from ._audit import tool
+from ._plain import plain_frame
 from ._table import Table
 
 __all__ = ["combine", "suggest_combine", "join", "append", "diff", "tieout", "stack"]
@@ -179,6 +180,7 @@ def combine(base: pd.DataFrame, *others: pd.DataFrame, key: Optional[str] = None
 
 def diff(a: pd.DataFrame, b: pd.DataFrame, key: Optional[str] = None, tol: float = 0.0) -> Table:
     """Cells that differ between two frames (aligned on ``key`` or position): key, column, a, b, delta."""
+    a, b = plain_frame(a), plain_frame(b)
     if key:
         a2 = a.set_index(key)
         b2 = b.set_index(key)
@@ -189,12 +191,12 @@ def diff(a: pd.DataFrame, b: pd.DataFrame, key: Optional[str] = None, tol: float
     rows = []
     for c in cols:
         va, vb = a2.loc[idx, c], b2.loc[idx, c]
-        num = pd.api.types.is_numeric_dtype(va) and pd.api.types.is_numeric_dtype(vb)
+        num = all(pd.api.types.is_numeric_dtype(x) and not pd.api.types.is_bool_dtype(x) for x in (va, vb))
         if num:
             d = (pd.to_numeric(va, errors="coerce") - pd.to_numeric(vb, errors="coerce")).abs()
             m = (d > tol) | (va.isna() != vb.isna())
         else:
-            m = (va.astype(str) != vb.astype(str)) & ~(va.isna() & vb.isna())
+            m = ((va.astype(str) != vb.astype(str)) & ~(va.isna() & vb.isna())).astype(bool)
         for k in idx[m.to_numpy()]:
             rows.append({"key": k, "column": c, "a": va[k], "b": vb[k], "delta": (va[k] - vb[k]) if num else None})
     out = pd.DataFrame(rows, columns=["key", "column", "a", "b", "delta"])
@@ -210,8 +212,8 @@ def tieout(a: Union[pd.DataFrame, pd.Series, float], b: Union[pd.DataFrame, pd.S
     if np.isscalar(a) and np.isscalar(b):
         d = abs(float(a) - float(b))
         return d <= (tol * max(abs(float(a)), abs(float(b)), 1e-300) if rel else tol)
-    A = pd.DataFrame(a) if not isinstance(a, pd.DataFrame) else a
-    B = pd.DataFrame(b) if not isinstance(b, pd.DataFrame) else b
+    A = plain_frame(pd.DataFrame(a) if not isinstance(a, pd.DataFrame) else a)
+    B = plain_frame(pd.DataFrame(b) if not isinstance(b, pd.DataFrame) else b)
     if A.shape != B.shape:
         return False
     An = A.apply(pd.to_numeric, errors="coerce").to_numpy(dtype=float)

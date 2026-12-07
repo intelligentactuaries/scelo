@@ -28,7 +28,7 @@ import pandas as pd
 
 from ._audit import tool
 from ._table import Table
-from .io import is_text
+from .io import is_text, plain_frame
 from .profile import _is_missing, column_type, profile
 
 __all__ = [
@@ -617,9 +617,15 @@ def _count_strings(col: pd.Series, pred: Callable[[str], bool]) -> int:
 
 # ── individual ops (each returns a new frame) ─────────────────────────────
 
+def _work(df: pd.DataFrame) -> pd.DataFrame:
+    """A new frame of plain columns to work on: nullable, Arrow and categorical columns read as ``load`` types them."""
+    out = plain_frame(df)
+    return out.copy() if out is df else out
+
+
 def fix_encoding(df: pd.DataFrame, columns: Optional[Sequence[str]] = None) -> pd.DataFrame:
     """Repair UTF-8↔Latin-1 mojibake ("Ã©" → "é"), NBSP → space, drop BOM / zero-width / soft-hyphen characters."""
-    out = df.copy()
+    out = _work(df)
     for c in columns or out.columns:
         out[c] = _apply_strings(out[c], _fix_encoding_str)
     return out
@@ -627,7 +633,7 @@ def fix_encoding(df: pd.DataFrame, columns: Optional[Sequence[str]] = None) -> p
 
 def trim(df: pd.DataFrame, columns: Optional[Sequence[str]] = None) -> pd.DataFrame:
     """Strip leading / trailing whitespace from every string cell."""
-    out = df.copy()
+    out = _work(df)
     for c in columns or out.columns:
         out[c] = _apply_strings(out[c], str.strip)
     return out
@@ -635,7 +641,7 @@ def trim(df: pd.DataFrame, columns: Optional[Sequence[str]] = None) -> pd.DataFr
 
 def collapse_ws(df: pd.DataFrame, columns: Optional[Sequence[str]] = None) -> pd.DataFrame:
     """Collapse runs of internal whitespace to one space."""
-    out = df.copy()
+    out = _work(df)
     for c in columns or out.columns:
         out[c] = _apply_strings(out[c], lambda s: _INTERNAL_WS_RE.sub(" ", s))
     return out
@@ -644,7 +650,7 @@ def collapse_ws(df: pd.DataFrame, columns: Optional[Sequence[str]] = None) -> pd
 def missing_tokens(df: pd.DataFrame, columns: Optional[Sequence[str]] = None, tokens: Optional[Iterable[str]] = None) -> pd.DataFrame:
     """Null the missing markers ("N/A", "?", "-", "TBD", "#N/A", "null" … case-insensitive, trimmed)."""
     toks = frozenset(t.lower() for t in tokens) if tokens is not None else MISSING_TOKENS
-    out = df.copy()
+    out = _work(df)
     for c in columns or out.columns:
         out[c] = _apply_strings(out[c], lambda s: None if s.strip().lower() in toks else s)
     return out
@@ -652,7 +658,7 @@ def missing_tokens(df: pd.DataFrame, columns: Optional[Sequence[str]] = None, to
 
 def parse_numbers(df: pd.DataFrame, columns: Optional[Sequence[str]] = None) -> pd.DataFrame:
     """Turn money / percent / thousands-separated strings into numbers (columns default to those ≥ 80 % parseable)."""
-    out = df.copy()
+    out = _work(df)
     cols = list(columns) if columns is not None else [c for c in out.columns if is_text(out[c]) and _TextInfo(out[c]).share(_TextInfo(out[c]).numeric) >= 0.8]
     for c in cols:
         out[c] = pd.to_numeric(_vec_apply(out[c], parse_number_vec, keep=_is_num), errors="coerce").astype(float)
@@ -661,7 +667,7 @@ def parse_numbers(df: pd.DataFrame, columns: Optional[Sequence[str]] = None) -> 
 
 def parse_dates(df: pd.DataFrame, columns: Optional[Sequence[str]] = None, day_first: Optional[bool] = None) -> pd.DataFrame:
     """Parse mixed-format date strings into ``datetime64`` (day-first inferred per column from the unambiguous cells)."""
-    out = df.copy()
+    out = _work(df)
     cols = list(columns) if columns is not None else [c for c in out.columns if is_text(out[c]) and column_type(out[c]) != "number" and _TextInfo(out[c]).share(_TextInfo(out[c]).date) >= 0.8]
     for c in cols:
         if pd.api.types.is_datetime64_any_dtype(out[c]):
@@ -675,7 +681,7 @@ def parse_dates(df: pd.DataFrame, columns: Optional[Sequence[str]] = None, day_f
 
 def booleans(df: pd.DataFrame, columns: Optional[Sequence[str]] = None) -> pd.DataFrame:
     """Standardise yes / no / Y / N / true / false / on / off / ✓ / ✗ into a nullable boolean column."""
-    out = df.copy()
+    out = _work(df)
     cols = list(columns) if columns is not None else [c for c in out.columns if is_text(out[c]) and _bool_candidate_info(_TextInfo(out[c]))]
     for c in cols:
         def conv(u: pd.Series) -> pd.Series:
@@ -691,7 +697,7 @@ def booleans(df: pd.DataFrame, columns: Optional[Sequence[str]] = None) -> pd.Da
 
 def sentinels(df: pd.DataFrame, columns: Optional[Sequence[str]] = None, values: Optional[Iterable[float]] = None) -> pd.DataFrame:
     """Null legacy numeric sentinels (−999, 9999, −1 …) when they sit ≥ 5 IQR outside the column's body and recur ≥ 3 times."""
-    out = df.copy()
+    out = _work(df)
     cols = list(columns) if columns is not None else list(out.columns)
     for c in cols:
         if not pd.api.types.is_numeric_dtype(out[c]) or pd.api.types.is_bool_dtype(out[c]):
@@ -704,7 +710,7 @@ def sentinels(df: pd.DataFrame, columns: Optional[Sequence[str]] = None, values:
 
 def coerce_numeric(df: pd.DataFrame, columns: Optional[Sequence[str]] = None) -> pd.DataFrame:
     """Number-typed columns with string residue: keep the numeric prefix ("6+" → 6), null the digit-free rest."""
-    out = df.copy()
+    out = _work(df)
     cols = list(columns) if columns is not None else [c for c in out.columns if is_text(out[c]) and column_type(out[c]) == "number"]
     for c in cols:
         def conv(u: pd.Series) -> pd.Series:
@@ -717,7 +723,7 @@ def coerce_numeric(df: pd.DataFrame, columns: Optional[Sequence[str]] = None) ->
 
 def recode(df: pd.DataFrame, column: str, frm: Any, to: Any) -> pd.DataFrame:
     """Replace one exact value in one column (the near-duplicate-label fix)."""
-    out = df.copy()
+    out = _work(df)
     def same(v: Any) -> bool:
         try:
             return bool(v == frm)
@@ -731,7 +737,7 @@ def recode(df: pd.DataFrame, column: str, frm: Any, to: Any) -> pd.DataFrame:
 def future_years(df: pd.DataFrame, columns: Optional[Sequence[str]] = None, max_year: Optional[int] = None) -> pd.DataFrame:
     """Null integer years after ``max_year`` (default: this year) in year-named numeric columns."""
     cut = max_year or date.today().year
-    out = df.copy()
+    out = _work(df)
     cols = list(columns) if columns is not None else [c for c in out.columns if _YEAR_COL_RE.search(str(c)) and pd.api.types.is_numeric_dtype(out[c])]
     for c in cols:
         v = out[c]
@@ -748,7 +754,7 @@ def impute(df: pd.DataFrame, columns: Optional[Sequence[str]] = None, strategy: 
     column (unique > max(20, 2 % of present)) or no value common enough to
     be a mode (< 2 %) are skipped rather than invented.
     """
-    out = df.copy()
+    out = _work(df)
     cols = list(columns) if columns is not None else list(out.columns)
     existing = set(out.columns)
     for c in cols:
@@ -788,7 +794,7 @@ def cap_outliers(df: pd.DataFrame, columns: Optional[Sequence[str]] = None, k: f
     Skips year columns (a calendar fact, not a distribution), identifier-like
     columns (all distinct and id-named) and columns with no spread.
     """
-    out = df.copy()
+    out = _work(df)
     cols = list(columns) if columns is not None else list(out.columns)
     for c in cols:
         if not pd.api.types.is_numeric_dtype(out[c]) or pd.api.types.is_bool_dtype(out[c]):
@@ -806,11 +812,13 @@ def cap_outliers(df: pd.DataFrame, columns: Optional[Sequence[str]] = None, k: f
 
 def dedupe(df: pd.DataFrame, columns: Optional[Sequence[str]] = None) -> pd.DataFrame:
     """Drop exact duplicate rows (first occurrence kept)."""
+    df = plain_frame(df)
     return df.drop_duplicates(subset=list(columns) if columns else None).reset_index(drop=True)
 
 
 def drop_empty(df: pd.DataFrame, threshold: float = 0.95) -> pd.DataFrame:
     """Drop columns more than ``threshold`` missing (never all of them)."""
+    df = plain_frame(df)
     miss = {c: float(_missing_mask(df[c]).mean()) for c in df.columns}
     cols = [c for c in df.columns if miss[c] > threshold]
     if not cols or len(cols) == len(df.columns):
@@ -820,6 +828,7 @@ def drop_empty(df: pd.DataFrame, threshold: float = 0.95) -> pd.DataFrame:
 
 def drop_constant(df: pd.DataFrame) -> pd.DataFrame:
     """Drop single-valued columns (never all of them)."""
+    df = plain_frame(df)
     cols = []
     for c in df.columns:
         present = df[c][~_missing_mask(df[c])]
@@ -832,7 +841,7 @@ def drop_constant(df: pd.DataFrame) -> pd.DataFrame:
 
 def lowercase(df: pd.DataFrame, columns: Optional[Sequence[str]] = None) -> pd.DataFrame:
     """Lower-case string columns whose top values differ only by case (WEST / west / West)."""
-    out = df.copy()
+    out = _work(df)
     cols = list(columns) if columns is not None else [c for c in out.columns if _case_merges(out[c]) > 0]
     for c in cols:
         out[c] = _apply_strings(out[c], str.lower)
@@ -1283,7 +1292,7 @@ def clean(
     else:
         enabled = {_norm_op(o) for o in ([ops] if isinstance(ops, str) else ops)}
         max_passes = passes or 1
-    working = pd.DataFrame(df)
+    working = plain_frame(pd.DataFrame(df))  # the ops copy as they go
     rows0, cols0 = working.shape
     notes: List[str] = []
     prev_sig = None

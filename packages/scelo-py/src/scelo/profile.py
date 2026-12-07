@@ -23,7 +23,7 @@ import pandas as pd
 from ._alias import numeric_columns
 from ._audit import tool
 from ._table import Table
-from .io import coerce_cell, is_text
+from .io import coerce_cell, is_text, plain, plain_frame
 
 
 def _numeric_vec(col: pd.Series) -> pd.Series:
@@ -34,7 +34,11 @@ def _numeric_vec(col: pd.Series) -> pd.Series:
         return pd.to_numeric(col, errors="coerce").astype(float)
     obj = col.astype(object)
     out = pd.Series(np.nan, index=col.index, dtype=float)
-    isnum = obj.map(lambda v: isinstance(v, (int, float, np.integer, np.floating)) and not isinstance(v, bool)) if obj.map(type).nunique() > 1 else pd.Series(False, index=col.index)
+    kinds = obj.map(type)
+    # a column of strings alone skips the per-cell check; one of numbers alone (an object column of ints) must not
+    only_str = len(kinds) > 0 and kinds.nunique() == 1 and kinds.iloc[0] is str
+    isnum = pd.Series(False, index=col.index) if only_str or len(kinds) == 0 else \
+        obj.map(lambda v: isinstance(v, (int, float, np.integer, np.floating)) and not isinstance(v, bool))
     if isnum.any():
         out[isnum] = pd.to_numeric(obj[isnum], errors="coerce").astype(float)
     try:
@@ -79,7 +83,7 @@ _HIST_BINS = 12
 
 def quantile(values: Sequence[float], q: Union[float, Sequence[float]]) -> Union[float, np.ndarray]:
     """Type-7 quantile (R default, numpy default): linear interpolation on (n−1)·q."""
-    arr = np.asarray([v for v in np.asarray(values, dtype=float) if np.isfinite(v)], dtype=float)
+    arr = _finite(values)
     if arr.size == 0:
         return 0.0 if np.isscalar(q) else np.zeros(len(q))  # type: ignore[arg-type]
     return float(np.quantile(arr, q)) if np.isscalar(q) else np.quantile(arr, q)
@@ -92,7 +96,7 @@ def box(values: Sequence[float]) -> Optional[Dict[str, Any]]:
     quartiles, so no outlier classification is made and the whiskers span the
     range: a discrete column must not light up a quarter of its rows.
     """
-    arr = np.sort(np.asarray([v for v in np.asarray(values, dtype=float) if np.isfinite(v)], dtype=float))
+    arr = np.sort(_finite(values))
     if arr.size == 0:
         return None
     q1, med, q3 = (float(x) for x in np.quantile(arr, [0.25, 0.5, 0.75]))
@@ -125,7 +129,7 @@ def iqr(values: Sequence[float]) -> float:
 
 def histogram(values: Sequence[float], bins: int = _HIST_BINS) -> pd.DataFrame:
     """Equal-width histogram between min and max (the IDE's 12-bin sparkline); one row per bin."""
-    arr = np.asarray([v for v in np.asarray(values, dtype=float) if np.isfinite(v)], dtype=float)
+    arr = _finite(values)
     if arr.size == 0 or arr.max() == arr.min():
         return pd.DataFrame(columns=["lo", "hi", "count"])
     counts, edges = np.histogram(arr, bins=bins, range=(arr.min(), arr.max()))
@@ -171,7 +175,9 @@ def jarque_bera(values: Sequence[float]) -> Optional[Tuple[float, float]]:
 
 
 def _finite(values: Any) -> np.ndarray:
-    s = pd.to_numeric(pd.Series(values), errors="coerce").to_numpy(dtype=float)
+    """The finite numbers in ``values`` (a list, an array or any Series, nullable / categorical included)."""
+    s = values if isinstance(values, pd.Series) else pd.Series(values)
+    s = pd.to_numeric(plain(s), errors="coerce").to_numpy(dtype=float, na_value=np.nan)
     return s[np.isfinite(s)]
 
 
@@ -191,6 +197,7 @@ def _is_missing(v: Any) -> bool:
 
 def column_type(col: pd.Series) -> str:
     """``number`` / ``date`` / ``string`` / ``bool`` under Scelo's rules (80 % numeric; strict ISO date probe)."""
+    col = plain(col)
     if pd.api.types.is_bool_dtype(col):
         return "bool"
     if pd.api.types.is_numeric_dtype(col):
@@ -227,6 +234,7 @@ def _date_year(s: str) -> Optional[int]:
 # ── profile ─────────────────────────────────────────────────────────────────
 
 def _profile_column(col: pd.Series) -> Dict[str, Any]:
+    col = plain(col)
     total = len(col)
     miss_mask = col.isna() | (col.astype(object) == "") if is_text(col) else col.isna()
     missing_n = int(miss_mask.sum())
@@ -360,11 +368,13 @@ summary = describe
 
 def types(df: pd.DataFrame) -> pd.Series:
     """Scelo type (number / date / string / bool) of every column."""
+    df = plain_frame(df)
     return pd.Series({c: column_type(df[c]) for c in df.columns}, name="type")
 
 
 def missing(df: pd.DataFrame) -> pd.DataFrame:
     """Missing (null or empty-string) count and share per column, worst first."""
+    df = plain_frame(df)
     m = df.apply(lambda s: int(s.map(_is_missing).sum()))
     out = pd.DataFrame({"missing": m, "pct": m / len(df) if len(df) else 0.0})
     return out.sort_values("missing", ascending=False)
@@ -372,11 +382,13 @@ def missing(df: pd.DataFrame) -> pd.DataFrame:
 
 def unique(df: pd.DataFrame) -> pd.Series:
     """Distinct non-missing values per column."""
+    df = plain_frame(df)
     return df.apply(lambda s: s[~s.map(_is_missing)].map(lambda v: str(v) if not isinstance(v, (int, float)) else v).nunique())
 
 
 def tab(df: pd.DataFrame, col: str, by: Optional[str] = None, *, pct: bool = False, margins: bool = True) -> pd.DataFrame:
     """One- or two-way frequency table (Stata's ``tab``): ``tab(df, "line")`` or ``tab(df, "line", "sex")``."""
+    df = plain_frame(df[[col] if by is None or by == col else [col, by]])
     if by is None:
         vc = df[col].value_counts(dropna=False)
         out = pd.DataFrame({"count": vc, "pct": 100 * vc / vc.sum()})
@@ -388,6 +400,7 @@ def tab(df: pd.DataFrame, col: str, by: Optional[str] = None, *, pct: bool = Fal
 
 def corr(df: pd.DataFrame, method: str = "pearson", min_abs: float = 0.0) -> pd.DataFrame:
     """Correlation matrix of the numeric columns; ``min_abs`` blanks weaker cells."""
+    df = plain_frame(df)
     c = df[numeric_columns(df)].corr(method=method)
     return c.where(c.abs() >= min_abs) if min_abs > 0 else c
 
@@ -395,12 +408,12 @@ def corr(df: pd.DataFrame, method: str = "pearson", min_abs: float = 0.0) -> pd.
 def outliers(df: pd.DataFrame, col: str, k: float = 1.5) -> pd.DataFrame:
     """Rows where ``col`` sits outside the Tukey fences (the IDE's outlier-dot filter)."""
     lo, hi = fences(df[col], k)
-    v = pd.to_numeric(df[col], errors="coerce")
+    v = pd.to_numeric(plain(df[col]), errors="coerce")
     return df[(v < lo) | (v > hi)]
 
 
 def inliers(df: pd.DataFrame, col: str, k: float = 1.5) -> pd.DataFrame:
     """Rows where ``col`` is inside the Tukey fences (complement of :func:`outliers`); nulls are kept."""
     lo, hi = fences(df[col], k)
-    v = pd.to_numeric(df[col], errors="coerce")
+    v = pd.to_numeric(plain(df[col]), errors="coerce")
     return df[~((v < lo) | (v > hi))]

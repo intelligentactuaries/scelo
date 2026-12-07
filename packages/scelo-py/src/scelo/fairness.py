@@ -17,6 +17,7 @@ import numpy as np
 import pandas as pd
 
 from ._audit import tool
+from ._plain import plain_frame
 from ._table import Table
 
 __all__ = ["fairness", "disparate_impact", "fairness_audit", "parity"]
@@ -24,7 +25,7 @@ __all__ = ["fairness", "disparate_impact", "fairness_audit", "parity"]
 
 def _binary(s: pd.Series) -> np.ndarray:
     if pd.api.types.is_bool_dtype(s):
-        return s.to_numpy(dtype=float)
+        return s.to_numpy(dtype=float, na_value=np.nan)
     v = pd.to_numeric(s, errors="coerce")
     if v.notna().all():
         return v.to_numpy(dtype=float)
@@ -66,6 +67,7 @@ def fairness(df: pd.DataFrame, y: str, pred: str, group: str, *, threshold: floa
 
 def disparate_impact(df: pd.DataFrame, pred: str, group: str, threshold: float = 0.5) -> pd.Series:
     """Selection rate of each group relative to the best-off group."""
+    df = plain_frame(df)
     pp = pd.to_numeric(df[pred], errors="coerce").to_numpy(dtype=float)
     dec = (pp >= threshold).astype(float) if ((pp > 0) & (pp < 1)).any() else pp
     s = pd.Series(dec).groupby(df[group].astype(str).to_numpy()).mean()
