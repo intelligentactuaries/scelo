@@ -13,14 +13,19 @@ sc_title(x)
 sc_basis(x)
 }
 \arguments{
-\item{x}{Any object; a \code{scelo_table} carries notes.}
+\item{x}{A \code{scelo_table} or another Scelo result. Any other object is
+accepted and simply has none of these.}
 }
 \value{
-\code{sc_notes()} a character vector (empty for plain objects);
-\code{sc_title()} / \code{sc_basis()} a string or \code{NULL}.
+\code{sc_notes()} a character vector, in the order the notes were
+added (empty when there are none); \code{sc_title()} and \code{sc_basis()} a
+string, or \code{NULL} when not set.
 }
 \description{
-Notes, title and basis of a Scelo result
+Read what a Scelo table carries beside its figures: \code{sc_notes()} returns
+the notes (the caveats and explanations that print under the table),
+\code{sc_title()} its title and \code{sc_basis()} the one-line statement of the
+basis the figures rest on.
 }
 \examples{
 sc_notes(sc_life_table())

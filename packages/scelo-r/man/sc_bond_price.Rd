@@ -10,27 +10,35 @@ sc_bond_price(face, coupon, n, yield, m = 1, redemption = NULL)
 sc_bond_yield(price, face, coupon, n, m = 1, redemption = NULL)
 }
 \arguments{
-\item{face}{Face value.}
+\item{face}{Face (nominal) value.}
 
-\item{coupon}{Annual coupon rate.}
+\item{coupon}{Annual coupon rate as a decimal of face (0.05 = 5 \% a year).}
 
-\item{n}{Term in years.}
+\item{n}{Term to maturity in years.}
 
-\item{yield}{Nominal annual yield, compounded \code{m}-thly.}
+\item{yield}{Nominal annual yield to maturity, compounded \code{m} times a
+year, as a decimal.}
 
-\item{m}{Coupons per year.}
+\item{m}{Coupons per year (2 = half-yearly).}
 
-\item{redemption}{Redemption amount (default \code{face}).}
+\item{redemption}{Amount repaid at maturity. Left \code{NULL}, the face value.}
 
-\item{price}{Market price.}
+\item{price}{The bond's price at a coupon date (no accrued interest), in
+the units of \code{face}.}
 }
 \value{
-A number.
+A number: the price in the units of \code{face}, or the nominal annual
+yield (compounded \code{m} times a year) as a decimal.
 }
 \description{
-\code{sc_bond_price()} prices a bond paying coupon rate \code{coupon} \code{m} times a
-year for \code{n} years at nominal yield \code{yield} (compounded m-thly);
-\code{sc_bond_yield()} solves the nominal yield for a price by bisection.
+\code{sc_bond_price()} prices a fixed-coupon bond at a given yield: the present
+value of its coupons and its redemption amount, C·a_N + R·v^N at the rate
+j = \code{yield} / m per coupon period, where C = face × coupon / m is one
+coupon, N = n × m the number of coupons and R the redemption amount. The
+price is for a coupon date (no accrued interest). \code{sc_bond_yield()} finds
+the yield to maturity from a price: the yield at which \code{sc_bond_price()}
+returns that price, by bisection between −50 \% and 500 \% (a yield outside
+that range comes back as the nearer end of it).
 }
 \examples{
 sc_bond_price(100, 0.05, 10, 0.05)

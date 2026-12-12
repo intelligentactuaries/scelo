@@ -12,13 +12,25 @@ sc_inliers(df, col, k = 1.5)
 \arguments{
 \item{df}{A data frame.}
 
-\item{col}{Column.}
+\item{col}{The numeric column to test.}
 
-\item{k}{Fence multiplier.}
+\item{k}{How many interquartile ranges beyond the quartiles a value must
+lie to count as an outlier. 1.5 (the default) is the usual box-plot
+rule; 3 keeps only the extreme ones.}
 }
 \value{
-A data frame.
+A data frame: the rows of \code{df} (all columns) that are outliers
+(\code{sc_outliers()}) or are not (\code{sc_inliers()}).
 }
 \description{
-Rows outside / inside the Tukey fences of a column
+\code{sc_outliers()} returns the rows whose value in one column is an outlier:
+below q1 - k * IQR or above q3 + k * IQR (q1 and q3 the quartiles, IQR
+the interquartile range q3 - q1; see \code{\link[=sc_fences]{sc_fences()}}). \code{sc_inliers()}
+returns the rows it leaves behind. Rows where the value is missing or not
+a number are never outliers, so the two together always give back every
+row.
+}
+\examples{
+nrow(sc_outliers(sc_sample("claims"), "paid"))
+nrow(sc_inliers(sc_sample("claims"), "paid"))
 }

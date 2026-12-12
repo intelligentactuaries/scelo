@@ -7,16 +7,22 @@
 sc_life_expectancy(q, curtate = FALSE)
 }
 \arguments{
-\item{q}{Numeric vector of qx.}
+\item{q}{Numeric vector of qx (the probability of dying within the year)
+for consecutive ages, starting at the life's present age.}
 
-\item{curtate}{Curtate (\code{TRUE}) or complete expectancy.}
+\item{curtate}{\code{FALSE}: the complete expectation of life (curtate + 0.5).
+\code{TRUE}: the curtate expectation (whole years only).}
 }
 \value{
-A number.
+A number: the expectation of life in years.
 }
 \description{
-Complete (ex, uniform deaths: curtate + 1/2) or curtate life expectancy
-from the qx of one life.
+Computes the expected number of further years of life from a run of yearly
+death probabilities qx starting at the life's present age. The curtate
+expectation counts whole years survived: the sum of tpx (the probability
+of surviving t years) over t = 1, 2, ... The complete expectation adds
+half a year, taking deaths to fall evenly over each year. Give qx up to
+the end of the table: a vector cut short understates the expectation.
 }
 \examples{
 sc_life_expectancy(sc_makeham(40:110))

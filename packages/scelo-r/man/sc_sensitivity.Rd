@@ -7,17 +7,31 @@
 sc_sensitivity(scenario = NULL, ...)
 }
 \arguments{
-\item{scenario}{Scenario text, a \code{scelo_wmtr_params}, or \code{NULL} (defaults plus \code{...}).}
+\item{scenario}{The forecast to stress: scenario text (parameters from
+its cue words, as in \code{\link[=sc_wmtr]{sc_wmtr()}}), a \code{scelo_wmtr_params}, or \code{NULL} for
+the defaults. Its own shock setting is replaced by each of the three in
+turn.}
 
-\item{...}{Parameter overrides.}
+\item{...}{Parameters set by hand, as in \code{\link[=sc_wmtr]{sc_wmtr()}} (\code{horizon = 50},
+\code{nPaths = 500}). They are not applied when \code{scenario} is a
+\code{scelo_wmtr_params}: change that object instead.}
 }
 \value{
-A \code{scelo_table} with \code{shock}, \code{grew}, \code{stabilized}, \code{declined},
-\code{collapsed}, \code{survival}, \code{W/W0}.
+A \code{scelo_table} with three rows, \code{shock} = mild, moderate,
+severe: \code{grew}, \code{stabilized}, \code{declined}, \code{collapsed} (share of paths
+with each outcome), \code{survival} (survival probability at the horizon)
+and \code{W/W0} (mean wealth at the horizon over starting wealth). The note
+gives the collapse share under severe shocks minus that under mild
+shocks.
 }
 \description{
-The same forecast under mild / moderate / severe shocks, outcome mix and
-survival side by side.
+Runs the same forecast under mild, moderate and severe shocks and sets
+the three results side by side.
+}
+\details{
+It answers "how much does the outcome depend on how rough the environment
+is": everything is held fixed (including the seed) except the shock
+environment.
 }
 \examples{
 sc_sensitivity(nPaths = 20, horizon = 10)

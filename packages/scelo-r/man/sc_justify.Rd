@@ -7,19 +7,25 @@
 sc_justify(run_id, agent, fresh = FALSE, jurisdiction = "ZA")
 }
 \arguments{
-\item{run_id}{The run id.}
+\item{run_id}{The council run (\code{cr$run_id}).}
 
-\item{agent}{Agent id, or \code{"group:Actuary"} for a profession.}
+\item{agent}{An agent id from \code{cr$votes$agent}, for example
+\code{"agent_017"}, or \code{"group:<Profession>"} for a whole profession, for
+example \code{"group:Actuary"} (the professions are in \link{SC_PROFESSIONS}).}
 
-\item{fresh}{Bypass the cache.}
+\item{fresh}{\code{TRUE} ignores a cached justification and asks the model
+again.}
 
-\item{jurisdiction}{Legal jurisdiction code.}
+\item{jurisdiction}{The legal jurisdiction to cite under, as a country
+code.}
 }
 \value{
-The justification payload (a list).
+The justification as the swarm returns it (a list): the
+reasoning and the sources cited.
 }
 \description{
-An agent's (or \verb{group:<Profession>}'s) cited justification of its vote.
+Asks one council agent, or one profession as a group, to explain its
+vote with citations.
 }
 \examples{
 \dontrun{

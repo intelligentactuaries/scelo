@@ -13,9 +13,17 @@
 
 #' Participation ratio
 #'
-#' (sum of lambda)^2 / sum of lambda^2: the effective number of directions.
-#' @param eigenvalues A numeric vector (non-positive entries are ignored).
-#' @return A number (0 for no positive eigenvalue).
+#' Counts how many directions really matter in a set of eigenvalues: the
+#' participation ratio (sum of lambda)^2 / sum of lambda^2.
+#'
+#' The eigenvalues of a covariance matrix say how much of the variation each
+#' direction carries. When one eigenvalue holds everything the ratio is 1;
+#' when k eigenvalues are equal and the rest are zero it is k. In between it
+#' is a fractional "effective number" of directions.
+#' @param eigenvalues A numeric vector of eigenvalues (lambda). Zero,
+#'   negative and missing entries are ignored.
+#' @return A number: (sum of the eigenvalues)^2 / (sum of their squares); 0
+#'   when none is positive.
 #' @examples
 #' sc_participation_ratio(c(3, 1, 0.1))
 #' @export
@@ -62,20 +70,45 @@ sc_participation_ratio <- function(eigenvalues) {
 
 #' Workspace bottleneck
 #'
-#' `r` codes (top eigen-directions of the standardised drivers) broadcast
-#' non-negatively to every column. Returns the heads x codes broadcast
-#' matrix with the code names, and as attributes the participation ratio,
-#' reconstruction R^2, causal alignment and sparsity (the IDE's four
-#' workspace metrics).
-#' @param df A data frame.
-#' @param columns Driver columns (all numeric columns by default).
-#' @param r Number of codes.
-#' @param l1 L1 penalty of the projected-gradient fit.
-#' @param max_rows Thin the frame to at most this many rows.
-#' @return A `scelo_table` with a `head` column and one `code k: name` column
-#'   per code; attributes `participation_ratio`, `reconstruction_r2`,
-#'   `causal_alignment`, `sparsity`, `code_loadings` (a data frame of the
-#'   oriented eigenvectors), `eigenvalues`.
+#' Finds the few underlying directions (codes) behind a set of numeric
+#' columns and shows how strongly each code feeds each column.
+#'
+#' The columns are standardised (mean 0, standard deviation 1) and their `r`
+#' leading principal directions are taken: the eigenvectors of their
+#' covariance matrix with the largest eigenvalues, as in principal component
+#' analysis (PCA). These are the codes, each named after the columns that
+#' weigh most in it ("mortality trend up, cohort effect down"). Every
+#' column, called a head here, is then rebuilt from the codes with weights
+#' that may not be negative; small weights are pushed to exactly zero by a
+#' penalty. The table of weights, heads x codes, is the broadcast. Four
+#' figures say how good the picture is:
+#'
+#' * participation ratio (PR): the effective number of codes in use;
+#' * reconstruction R^2: the share of the columns' variance the codes
+#'   reproduce, averaged over the columns;
+#' * causal alignment: how well each code's weights match the slopes of the
+#'   columns on that code (squared correlation, averaged over codes);
+#' * sparsity: the share of weights that are practically zero (below 2\% of
+#'   the largest).
+#'
+#' At least 10 complete rows and 3 columns are needed.
+#' @param df A data frame with one row per observation (policy, scenario,
+#'   model run).
+#' @param columns The columns to analyse. `NULL`: every numeric column. Rows
+#'   with a missing value in any of them are left out.
+#' @param r Number of codes to keep. It is held between 1 and the number of
+#'   columns minus 1.
+#' @param l1 Strength of the penalty that pushes small broadcast weights to
+#'   zero (an L1, or lasso, penalty). Larger gives a sparser broadcast.
+#' @param max_rows A larger frame is thinned to about this many rows by
+#'   taking every k-th row, to keep the fit fast.
+#' @return A `scelo_table`, the broadcast: one row per column (named in
+#'   `head`) and one column per code, named `code k: <name>`, holding the
+#'   weight, 0 or positive, with which the code feeds that column. The basis
+#'   line gives the four figures. Attributes: `participation_ratio`,
+#'   `reconstruction_r2`, `causal_alignment`, `sparsity`, `code_loadings` (a
+#'   data frame, columns x codes, of each code's make-up) and `eigenvalues`
+#'   (all of them, largest first).
 #' @examples
 #' ws <- sc_sample("workspace-demo")
 #' b <- sc_bottleneck(ws[, 1:6], r = 2)
@@ -143,19 +176,45 @@ sc_bottleneck <- function(df, columns = NULL, r = 3, l1 = 1e-3, max_rows = 20000
 
 #' Active subspace of a readout
 #'
-#' Eigen-directions of the gradient covariance C = E(grad f grad f') of a
-#' linear-quadratic surrogate of the readout. Reports each direction's
-#' sensitivity share, input-variance share and named loadings: a direction
-#' can carry most of the decision and almost none of the variance (the
-#' workspace signature).
-#' @param df A data frame.
-#' @param readout The output column.
-#' @param drivers Driver columns (every other numeric column by default).
-#' @param max_rows Thin the frame to at most this many rows.
-#' @return A `scelo_table` with `direction`, `eigenvalue`, `sensitivity_share`,
-#'   `variance_share`, `name`, `loadings` (up to six directions); attributes
-#'   `rank`, `participation_ratio`, `surrogate_r2`, `sensitivity_spectrum`,
-#'   `variance_spectrum`, `directions` (the eigenvector matrix).
+#' Finds the few combinations of inputs that an output actually responds to
+#' (its active subspace), and how much each one matters.
+#'
+#' An output (the readout: a premium, a reserve, an annuity value) may
+#' depend on many drivers yet change along only a few directions in them. To
+#' find those directions the readout is first approximated by a quadratic
+#' surface in the standardised drivers (a regression on the drivers, their
+#' squares and their pairwise products). The gradient of that surface, the
+#' direction of steepest change, is taken at every row, and the matrix
+#' C = E(grad f grad f'), the average of the gradients' outer products, is
+#' split into its eigenvectors. An eigenvector with a large eigenvalue is a
+#' direction along which the readout changes a lot; one with a near-zero
+#' eigenvalue can be ignored.
+#'
+#' Each direction is reported with its sensitivity share (how much of the
+#' readout's responsiveness it carries) beside its variance share (how much
+#' of the drivers' own variation lies along it). A direction can carry most
+#' of the decision and almost none of the variance: that is the workspace
+#' signature, and it is why a method that looks only at variance, such as
+#' principal component analysis (PCA), can miss what matters.
+#' @param df A data frame with one row per observation.
+#' @param readout The output column to explain.
+#' @param drivers The input columns. `NULL`: every numeric column except
+#'   `readout`. Rows with a missing value are left out.
+#' @param max_rows A larger frame is thinned to about this many rows by
+#'   taking every k-th row.
+#' @return A `scelo_table` with one row per direction, the most important
+#'   first, six at most: `direction` (its rank, 1 for the most sensitive);
+#'   `eigenvalue` (mean squared slope of the readout along it);
+#'   `sensitivity_share` (its eigenvalue as a share of the total);
+#'   `variance_share` (the share of the drivers' variance along it); `name`
+#'   (the drivers that weigh most in it, with their sign); `loadings` (every
+#'   driver with a weight of at least 0.2 in it). The basis gives the number
+#'   of drivers, the R^2 of the quadratic approximation (how far to trust
+#'   it), the rank (the number of directions with an eigenvalue above 0.1\%
+#'   of the largest) and the participation ratio (PR). Attributes: `rank`,
+#'   `participation_ratio`, `surrogate_r2`, `sensitivity_spectrum` (all
+#'   eigenvalues of C), `variance_spectrum` (eigenvalues of the drivers'
+#'   covariance) and `directions` (the eigenvectors, one per column).
 #' @examples
 #' ws <- sc_sample("workspace-demo")
 #' a <- sc_active_subspace(ws, "annuity_60", drivers = c("mortality_trend", "cohort_effect", "smoking_index", "crude_rate"))

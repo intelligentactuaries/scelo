@@ -7,13 +7,17 @@
 sc_latest_diagonal(tri)
 }
 \arguments{
-\item{tri}{A triangle or numeric matrix.}
+\item{tri}{A triangle (see \code{\link[=sc_triangle]{sc_triangle()}} and \code{\link[=sc_from_wide]{sc_from_wide()}}), a numeric
+matrix, or a long claims file, which is turned into a triangle first. An
+incremental triangle is accumulated first.}
 }
 \value{
-A named numeric vector, one value per origin.
+A named numeric vector, one value per origin (\code{NA} for an origin
+with no observed cell).
 }
 \description{
-The latest cumulative value per origin (the paid-to-date).
+Reads the latest diagonal of a triangle: the most recent cumulative amount
+of each origin (the paid- or incurred-to-date).
 }
 \examples{
 sc_latest_diagonal(sc_triangle(sc_sample("claims")))

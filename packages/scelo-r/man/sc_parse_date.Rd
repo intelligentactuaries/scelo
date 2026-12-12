@@ -2,26 +2,43 @@
 % Please edit documentation in R/clean.R
 \name{sc_parse_date}
 \alias{sc_parse_date}
-\title{Parse date cells the way the IDE does}
+\title{Read cells as dates, in any common layout}
 \usage{
 sc_parse_date(x, day_first = FALSE)
 }
 \arguments{
-\item{x}{A character vector (a \code{Date} / \code{POSIXct} passes through).}
+\item{x}{A vector of cells. Text of 6 to 35 characters is parsed as above. A
+\code{POSIXct} vector is returned as it is and a \code{Date} vector is converted.
+Anything else (numbers, logicals) gives \code{NA}.}
 
-\item{day_first}{Read \code{05/06/2024} as 5 June (\code{TRUE}) or 6 May (\code{FALSE}).}
+\item{day_first}{How to read a date whose first two numbers are both 12 or
+less: \code{TRUE} reads \code{03/04/2024} as 3 April, \code{FALSE} (the default) as 4
+March.}
 }
 \value{
-A \code{POSIXct} vector in UTC, \code{NA} where the cell is not a date.
+A \code{POSIXct} vector in UTC of the same length, at midnight unless the
+text carried a time; \code{NA} where the cell is not a date.
 }
 \description{
-ISO (\code{2024-01-05}, with an optional time and zone), \code{y/m/d}, \code{d/m/y} or
-\code{m/d/y} with the "> 12" rule, \verb{Jan 5, 2024}, \verb{5 Jan 2024}; two-digit
-years expand to 1970-2069; years outside 1700-2200 and impossible dates
-are \code{NA}. Ambiguous numeric forms follow \code{day_first} (default month-first,
-as the IDE). ISO timestamps keep their time; a zone offset is honoured
-(converted to UTC).
+Reads each cell as a date. The layouts understood are:
+\itemize{
+\item year first: \code{2024-01-05} or \code{2024/01/05}, and the ISO 8601 timestamp
+\verb{2024-01-05T10:30:00} (a space may replace the \code{T}; seconds, fractions of
+a second and a time zone are optional);
+\item numbers with \code{/}, \code{-} or \code{.} between them: \code{05/01/2024}, \code{5-1-24}. When
+one of the first two numbers is above 12 it must be the day. When both are
+12 or less the text is ambiguous and \code{day_first} decides;
+\item a month name in English, short or in full: \verb{Jan 5, 2024} or \verb{5 January 2024}.
+}
+
+A two-digit year is read as 2000 to 2069 for 00 to 69 and as 1970 to 1999
+for 70 to 99. Years outside 1700 to 2200 and dates that do not exist (30
+February) give \code{NA}. A timestamp keeps its time of day; one with a time zone
+is converted to Coordinated Universal Time (UTC). This is the rule behind
+\code{\link[=sc_parse_dates]{sc_parse_dates()}} and the \code{"parse-dates"} step of \code{\link[=sc_clean]{sc_clean()}}.
 }
 \examples{
-sc_parse_date(c("2024-01-05", "13/02/2024", "Jan 5, 2024", "5 Jan 24", "13/13/2024"))
+sc_parse_date(c("31/01/2024", "Jan 5, 2024", "5 Jan 24", "not a date"))
+sc_parse_date("03/04/2024")
+sc_parse_date("03/04/2024", day_first = TRUE)
 }

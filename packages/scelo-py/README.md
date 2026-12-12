@@ -78,7 +78,10 @@ sc.tab(df, "Region")               # Stata's tab
 sc.suggest(df)                     # the cleaning plan with evidence: 12 ops, 7 safe
 clean = sc.clean(df)               # the 9 safe ops (trim, mojibake, missing markers, numbers, dates, booleans, sentinels …)
 clean = sc.clean(df, "all")        # + dedupe, drop empty/constant, impute, cap outliers, snake_case: until clean
+clean = sc.clean(df, {"premium": "parse-numbers", "age": ["sentinels", "median"]})   # one column, one method
+clean = sc.clean(df, columns=["premium", "age"])                                     # the plan, on these columns only
 sc.combine(a, b)                   # append or join-left, decided from the schemas and keys, with the evidence
+sc.join(policies, claims, regions, key="policy_id")   # any number of datasets; sc.append and sc.combine too
 
 # ── life ─────────────────────────────────────────────────────────────────
 sc.life_table(qx_df)               # age, qx, px, lx, dx, Lx, Tx, ex from any basis (qx / lx / deaths+exposure / Makeham)
@@ -157,12 +160,16 @@ and the caveats, the basis line and the hash come with it.
 
 ## The swarm
 
-Scelo IDE bundles the swarm (a Bun server on `127.0.0.1:3010`): a stratified
+The swarm is a separate program, not part of this package: a stratified
 council of 8 professions × 16 MBTI types × 2 genders that deliberates over
-a scenario with the WMTR evidence injected, and a society simulator.
+a scenario with the WMTR evidence injected, and a society simulator. Scelo
+IDE runs it: open Scelo IDE and leave it open, and the swarm answers on
+`http://127.0.0.1:3010` (or the next free port, which the client finds).
 `sc.council`, `sc.society`, `sc.augment`, `sc.intervene` and `sc.justify`
-talk to it with the standard library only; `sc.connect(url)` points
-elsewhere. The WMTR engine itself is ported, so `sc.wmtr` needs no server.
+talk to it with the standard library only. `sc.connect(url)` points at a
+swarm somewhere else and tells you at once when nothing answers there;
+`sc.swarm_status()` shows what is running. The WMTR engine itself is
+ported, so `sc.wmtr` needs neither the IDE nor the swarm.
 
 ## Testing
 

@@ -7,22 +7,31 @@
 sc_tail(factors, method = "exponential", n_fit = NULL, horizon = 50)
 }
 \arguments{
-\item{factors}{Link ratios (for example \code{\link[=sc_ldf]{sc_ldf()}} or a result's \code{factors}).}
+\item{factors}{The link ratios in development order, for example
+\code{sc_ldf(tri)} or a result's \code{factors}. Ratios at or below 1 (and the
+\code{tail} entry of \code{\link[=sc_ldf]{sc_ldf()}}) are left out of the fit.}
 
-\item{method}{\code{"exponential"} or \code{"power"}.}
+\item{method}{The curve fitted to f_k − 1, where k = 1, 2, ... counts the
+ratios kept: \code{"exponential"} (the default), exponential decay,
+ln(f_k − 1) = a + b·k; or \code{"power"}, inverse power,
+ln(f_k − 1) = a + b·ln k, a slower decay that gives a heavier tail. Any
+other value is refused.}
 
-\item{n_fit}{Fit the last \code{n_fit} factors only.}
+\item{n_fit}{Fit only the last \code{n_fit} ratios. Left \code{NULL}, all ratios
+above 1 are used.}
 
-\item{horizon}{Periods to extrapolate.}
+\item{horizon}{Number of further development periods to extrapolate over.}
 }
 \value{
-A single tail factor (1 when no factor exceeds 1).
+A single tail factor (1 when no ratio is above 1).
 }
 \description{
-Fit ln(f_k − 1) ~ a + b·k (\code{"exponential"}) or ~ a + b·ln k
-(\code{"power"}, inverse power) to the factors above 1 and extrapolate;
-returns the product of the extrapolated factors over \code{horizon} further
-periods.
+Estimates a tail factor: the development still to come after the last lag
+of the triangle, extrapolated from the link ratios. A curve is fitted to
+the link ratios that are above 1 and continued for \code{horizon} further
+periods; the tail factor is the product of the extrapolated ratios. Pass
+it as \code{tail_factor} to \code{\link[=sc_chain_ladder]{sc_chain_ladder()}}, \code{\link[=sc_mack]{sc_mack()}}, \code{\link[=sc_bf]{sc_bf()}} or
+\code{\link[=sc_cape_cod]{sc_cape_cod()}}.
 }
 \examples{
 sc_tail(c(1.5, 1.2, 1.1, 1.05, 1.02))

@@ -85,9 +85,9 @@ def test_swarm_wmtr_matches_local_engine():
 
 
 def test_swarm_error_when_unreachable(monkeypatch):
-    sc.connect("http://127.0.0.1:1")
+    sc.connect("http://127.0.0.1:1", check=False)
     try:
-        with pytest.raises(sc.SwarmError):
+        with pytest.raises(sc.SwarmError, match="separate program"):
             sc.swarm_status()
     finally:
-        sc.connect(None)
+        sc.connect(None, check=False)

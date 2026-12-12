@@ -7,12 +7,22 @@
 sc_content_hash(x)
 }
 \arguments{
-\item{x}{Anything.}
+\item{x}{The value to hash: a data frame (hashed over its column names
+and cells), a vector or a single value.}
 }
 \value{
-A 32-character hex string.
+The hash as 32 hexadecimal characters.
 }
 \description{
-MD5 of the serialised content (not the identity) of a data frame, vector
-or scalar, via \code{\link[tools:md5sum]{tools::md5sum()}} so no package is needed.
+Computes a fingerprint of a value's content: a short code that changes if
+any value changes. Two objects with the same content give the same hash
+wherever and whenever they are computed, which is how Scelo shows that a
+table is the one a calculation produced (the audit trail and \code{\link[=sc_hard]{sc_hard()}}
+both use it). The hash is the MD5 checksum of the content written as
+text, via \code{\link[tools:md5sum]{tools::md5sum()}} so no package is needed. Row names and
+attributes are not part of a data frame's content. (The Python package
+uses a SHA-256 hash, so the two libraries' hashes of one table differ.)
+}
+\examples{
+sc_content_hash(data.frame(x = 1:2)) == sc_content_hash(data.frame(x = 1:2))
 }

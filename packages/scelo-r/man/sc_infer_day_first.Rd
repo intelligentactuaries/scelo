@@ -2,20 +2,28 @@
 % Please edit documentation in R/clean.R
 \name{sc_infer_day_first}
 \alias{sc_infer_day_first}
-\title{Does a column read day-first?}
+\title{Does a column of dates put the day first?}
 \usage{
 sc_infer_day_first(values)
 }
 \arguments{
-\item{values}{Character vector of date cells.}
+\item{values}{Character vector holding the date cells of one column. Cells
+in other layouts are ignored.}
 }
 \value{
-A logical scalar.
+\code{TRUE} when more cells vote for day first than for month first.
+\code{FALSE} on a tie or when no cell can decide (month first is the default,
+as in \code{\link[=sc_parse_date]{sc_parse_date()}}).
 }
 \description{
-\code{TRUE} when the unambiguous numeric cells (\code{a/b/y} with a > 12 or b > 12)
-say the day comes first; ties give month-first.
+Decides whether a set of dates written as numbers puts the day before the
+month (\code{31/01/2024}) or after it (\code{01/31/2024}). Only dates written as three
+numbers are looked at, and only those that can be read one way: a first
+number above 12 is a vote for day first, a second number above 12 a vote for
+month first. \code{\link[=sc_parse_dates]{sc_parse_dates()}} makes this decision once per column when
+\code{day_first} is left \code{NULL}.
 }
 \examples{
-sc_infer_day_first(c("13/01/2024", "14/01/2024", "05/06/2024"))
+sc_infer_day_first(c("13/01/2024", "05/06/2024"))
+sc_infer_day_first("05/06/2024")
 }

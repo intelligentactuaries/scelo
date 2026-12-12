@@ -7,14 +7,23 @@
 sc_quantile(x, q)
 }
 \arguments{
-\item{x}{Numbers.}
+\item{x}{A numeric vector. \code{NA} and infinite values are left out.}
 
-\item{q}{Probabilities.}
+\item{q}{The probability or probabilities wanted, each between 0 and 1
+(0.25 = lower quartile, 0.5 = median, 0.75 = upper quartile).}
 }
 \value{
-Quantiles.
+A numeric vector, one quantile per element of \code{q}; zeros when
+\code{x} has no usable number.
 }
 \description{
-The R default and numpy default: linear interpolation on (n-1)*q; here
-on the finite values only.
+Computes one or more quantiles of a set of numbers (the median is the 0.5
+quantile), ignoring missing and non-finite values. Uses the "type 7"
+definition, the default in R, numpy and Excel's \code{PERCENTILE.INC}: the
+values are sorted and the quantile is read at position (n - 1) * q,
+interpolating linearly between neighbours. Every Scelo quartile, fence
+and median is this quantile.
+}
+\examples{
+sc_quantile(c(1, 2, 3, 4), 0.5)
 }

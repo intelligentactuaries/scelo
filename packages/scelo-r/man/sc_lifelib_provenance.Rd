@@ -7,16 +7,19 @@
 sc_lifelib_provenance(library, model)
 }
 \arguments{
-\item{library}{A lifelib library name.}
+\item{library}{A lifelib library name, as listed by
+\code{\link[=sc_lifelib_models]{sc_lifelib_models()}}. It is not checked.}
 
-\item{model}{A model in it.}
+\item{model}{The name of a model in that library.}
 }
 \value{
 A string.
 }
 \description{
-"lifelib 0.14.0 · basiclife / BasicTerm_ME", the string the IDE prints on
-its result cards ("(legacy)" appended for the deprecated libraries).
+Builds the label that says which lifelib version, library and model
+produced a result: for example "lifelib 0.14.0 · basiclife / BasicTerm_ME",
+the line Scelo IDE prints on its result cards, with "(legacy)" added for a
+library lifelib has deprecated.
 }
 \examples{
 sc_lifelib_provenance("basiclife", "BasicTerm_ME")

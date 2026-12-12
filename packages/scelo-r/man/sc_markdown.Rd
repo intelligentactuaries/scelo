@@ -9,12 +9,18 @@ sc_markdown(x, digits = 6)
 \arguments{
 \item{x}{A data frame or \code{scelo_table}.}
 
-\item{digits}{Significant digits for numbers.}
+\item{digits}{Number of significant digits numbers are written with (6 by
+default).}
 }
 \value{
-A single string.
+One string of Markdown.
 }
 \description{
-Title, basis, a pipe table and the notes, the block \code{\link[=sc_report]{sc_report()}} writes
-for each table.
+Formats a table as a block of Markdown text: title, basis, the figures as
+a Markdown pipe table, the notes and the provenance line. This is the
+block \code{\link[=sc_report]{sc_report()}} writes for each table and what
+\code{sc_save(table, "x.md")} puts in the file.
+}
+\examples{
+cat(sc_markdown(sc_table(data.frame(x = 1:3), title = "three rows", notes = "toy")))
 }

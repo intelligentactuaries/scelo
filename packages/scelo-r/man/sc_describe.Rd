@@ -9,17 +9,44 @@ sc_describe(df, columns = NULL, top = NULL)
 \arguments{
 \item{df}{A data frame.}
 
-\item{columns}{Columns (all numeric by default).}
+\item{columns}{Names of the columns to consider. \code{NULL} (the default)
+takes every column; the non-numeric ones are skipped.}
 
-\item{top}{Keep the first \code{top} rows.}
+\item{top}{Keep only the first \code{top} rows of the ranking. \code{NULL} (the
+default) keeps all.}
 }
 \value{
-A \code{scelo_table}.
+A \code{scelo_table}, one row per numeric column:
+\itemize{
+\item \code{column}: the column name.
+\item \code{n}: number of usable (finite numeric) values.
+\item \code{missing}, \code{missing_pct}: rows without a usable value, as a count and
+as a share between 0 and 1.
+\item \code{mean}; \code{sd}: sample standard deviation (divisor n - 1); \code{se}:
+standard error of the mean, sd / sqrt(n); \code{cv}: coefficient of
+variation, sd / |mean|.
+\item \code{min}, \code{q1}, \code{median}, \code{q3}, \code{max}; \code{iqr}: interquartile range,
+q3 - q1 (type-7 quantiles).
+\item \code{skewness}: adjusted Fisher-Pearson G1; \code{kurtosis}: adjusted excess
+kurtosis G2 (see \code{\link[=sc_skew]{sc_skew()}}).
+\item \code{jarque_bera}, \code{jb_p}: the Jarque-Bera normality statistic and its
+p-value (see \code{\link[=sc_jarque_bera]{sc_jarque_bera()}}; \code{NA} below 8 values).
+}
+
+The notes name the column with the widest relative spread and count
+the columns that are more than 10 \% missing. It is an error when no
+numeric column is found.
 }
 \description{
-For every numeric column: n, missing, mean, sd (Bessel), se, cv, min, q1,
-median, q3, max, iqr, skewness (G1), kurtosis (G2), Jarque-Bera and its
-p-value. Columns whose mean is about 0 (CV undefined) rank last, by sd.
+Computes descriptive statistics (mean, spread, quartiles, shape,
+normality) for every numeric column, most variable column first. Rows are
+ranked by the coefficient of variation (CV: standard deviation divided by
+the absolute mean), so the columns that vary most relative to their own
+size come first and a premium held in cents cannot outrank a loss ratio
+merely because its numbers are bigger. Columns whose mean is about 0 (CV
+undefined) come last, ordered by standard deviation. Logical, date and
+text columns are skipped; number text in a text column is read as
+numbers.
 }
 \examples{
 sc_describe(sc_sample("claims"))

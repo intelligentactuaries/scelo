@@ -6,7 +6,8 @@
 \alias{SC_SII_BSCR_CORR}
 \title{Solvency II standard-formula correlation matrices}
 \format{
-Square numeric matrices with module names as dimnames.
+Square numeric matrices with the module names as row and column
+names.
 }
 \usage{
 SC_SII_LIFE_CORR
@@ -16,8 +17,15 @@ SC_SII_NONLIFE_CORR
 SC_SII_BSCR_CORR
 }
 \description{
-\code{SC_SII_LIFE_CORR}: life underwriting (Delegated Regulation Annex IV);
-\code{SC_SII_NONLIFE_CORR}: non-life underwriting sub-modules;
-\code{SC_SII_BSCR_CORR}: BSCR top level (market, counterparty default, life,
-health, non-life).
+The correlations the Solvency II (SII) standard formula uses to combine
+capital charges, for \code{\link[=sc_aggregate_scr]{sc_aggregate_scr()}}.
+\code{SC_SII_LIFE_CORR}: between the life underwriting risks (Delegated
+Regulation Annex IV): \code{mortality}, \code{longevity}, \code{disability}, \code{lapse},
+\code{expense}, \code{revision}, \code{cat} (catastrophe). It is the default matrix of
+\code{\link[=sc_aggregate_scr]{sc_aggregate_scr()}}.
+\code{SC_SII_NONLIFE_CORR}: between the non-life underwriting sub-modules:
+\code{premium_reserve} (premium and reserve risk), \code{lapse}, \code{cat}.
+\code{SC_SII_BSCR_CORR}: between the risk modules of the basic solvency capital
+requirement (BSCR): \code{market}, \code{default} (counterparty default), \code{life},
+\code{health}, \code{non_life}.
 }

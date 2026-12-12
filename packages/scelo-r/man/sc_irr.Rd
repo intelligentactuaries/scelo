@@ -7,17 +7,23 @@
 sc_irr(cashflows, lo = -0.99, hi = 10, tol = 1e-10)
 }
 \arguments{
-\item{cashflows}{Cash flows starting at time 0.}
+\item{cashflows}{The cash flows, one per period starting at time 0
+(outlays negative). They must change sign at least once.}
 
-\item{lo, hi}{Bracket.}
+\item{lo, hi}{Lower and upper ends of the search bracket (−99 \% and
+1000 \% by default).}
 
-\item{tol}{Tolerance on NPV and on the bracket width.}
+\item{tol}{Stop when the NPV, or the width of the bracket, is below this.}
 }
 \value{
-The rate.
+The rate per period as a decimal.
 }
 \description{
-Bisection on NPV(t0) = 0; errors when there is no sign change in \verb{[lo, hi]}.
+Finds the internal rate of return (IRR): the rate at which the net present
+value (NPV) of the cash flows is zero. Solved by bisection between \code{lo}
+and \code{hi}, with the first cash flow at time 0 as in \code{\link[=sc_npv]{sc_npv()}}; it stops
+with an error when the NPV has the same sign at \code{lo} and at \code{hi}, so no
+root is bracketed.
 }
 \examples{
 sc_irr(c(-100, 60, 60))

@@ -7,28 +7,55 @@
 sc_bottleneck(df, columns = NULL, r = 3, l1 = 0.001, max_rows = 20000)
 }
 \arguments{
-\item{df}{A data frame.}
+\item{df}{A data frame with one row per observation (policy, scenario,
+model run).}
 
-\item{columns}{Driver columns (all numeric columns by default).}
+\item{columns}{The columns to analyse. \code{NULL}: every numeric column. Rows
+with a missing value in any of them are left out.}
 
-\item{r}{Number of codes.}
+\item{r}{Number of codes to keep. It is held between 1 and the number of
+columns minus 1.}
 
-\item{l1}{L1 penalty of the projected-gradient fit.}
+\item{l1}{Strength of the penalty that pushes small broadcast weights to
+zero (an L1, or lasso, penalty). Larger gives a sparser broadcast.}
 
-\item{max_rows}{Thin the frame to at most this many rows.}
+\item{max_rows}{A larger frame is thinned to about this many rows by
+taking every k-th row, to keep the fit fast.}
 }
 \value{
-A \code{scelo_table} with a \code{head} column and one \verb{code k: name} column
-per code; attributes \code{participation_ratio}, \code{reconstruction_r2},
-\code{causal_alignment}, \code{sparsity}, \code{code_loadings} (a data frame of the
-oriented eigenvectors), \code{eigenvalues}.
+A \code{scelo_table}, the broadcast: one row per column (named in
+\code{head}) and one column per code, named \verb{code k: <name>}, holding the
+weight, 0 or positive, with which the code feeds that column. The basis
+line gives the four figures. Attributes: \code{participation_ratio},
+\code{reconstruction_r2}, \code{causal_alignment}, \code{sparsity}, \code{code_loadings} (a
+data frame, columns x codes, of each code's make-up) and \code{eigenvalues}
+(all of them, largest first).
 }
 \description{
-\code{r} codes (top eigen-directions of the standardised drivers) broadcast
-non-negatively to every column. Returns the heads x codes broadcast
-matrix with the code names, and as attributes the participation ratio,
-reconstruction R^2, causal alignment and sparsity (the IDE's four
-workspace metrics).
+Finds the few underlying directions (codes) behind a set of numeric
+columns and shows how strongly each code feeds each column.
+}
+\details{
+The columns are standardised (mean 0, standard deviation 1) and their \code{r}
+leading principal directions are taken: the eigenvectors of their
+covariance matrix with the largest eigenvalues, as in principal component
+analysis (PCA). These are the codes, each named after the columns that
+weigh most in it ("mortality trend up, cohort effect down"). Every
+column, called a head here, is then rebuilt from the codes with weights
+that may not be negative; small weights are pushed to exactly zero by a
+penalty. The table of weights, heads x codes, is the broadcast. Four
+figures say how good the picture is:
+\itemize{
+\item participation ratio (PR): the effective number of codes in use;
+\item reconstruction R^2: the share of the columns' variance the codes
+reproduce, averaged over the columns;
+\item causal alignment: how well each code's weights match the slopes of the
+columns on that code (squared correlation, averaged over codes);
+\item sparsity: the share of weights that are practically zero (below 2\\% of
+the largest).
+}
+
+At least 10 complete rows and 3 columns are needed.
 }
 \examples{
 ws <- sc_sample("workspace-demo")

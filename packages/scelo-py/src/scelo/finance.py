@@ -32,51 +32,230 @@ Curve = Union[float, pd.DataFrame, pd.Series, Sequence[Tuple[float, float]], Dic
 # ── scalar time-value helpers ──────────────────────────────────────────────
 
 def v(i: float, t: Union[float, Sequence[float]] = 1.0) -> Union[float, np.ndarray]:
-    """Discount factor vᵗ = (1+i)⁻ᵗ."""
+    """Compute the discount factor vᵗ = (1+i)⁻ᵗ: the value today of 1 paid in ``t`` years at effective annual rate ``i``.
+
+    Parameters
+    ----------
+    i : float
+        Effective annual interest rate as a decimal (0.05 = 5 %).
+    t : float or sequence of float, default 1.0
+        Time in years; a sequence gives one factor per time.
+
+    Returns
+    -------
+    float or ndarray
+        The discount factor, or an array of them when ``t`` is a sequence.
+
+    Examples
+    --------
+    >>> sc.v(0.05, [1, 2, 3])
+    """
     return (1 + i) ** -np.asarray(t, dtype=float) if not np.isscalar(t) else (1 + i) ** -float(t)
 
 
 def nominal(i: float, m: int = 12) -> float:
-    """Nominal rate i⁽ᵐ⁾ convertible m-thly from an effective annual rate: m·((1+i)^(1/m) − 1)."""
+    """Convert an effective annual rate to the nominal annual rate convertible ``m`` times a year: i⁽ᵐ⁾ = m·((1+i)^(1/m) − 1).
+
+    Parameters
+    ----------
+    i : float
+        Effective annual rate as a decimal.
+    m : int, default 12
+        Compounding periods per year (12 = monthly, 4 = quarterly,
+        2 = half-yearly).
+
+    Returns
+    -------
+    float
+        The nominal rate i⁽ᵐ⁾; i⁽ᵐ⁾ / m is the rate per period.
+
+    Examples
+    --------
+    >>> sc.nominal(0.05, 12)
+    """
     return m * ((1 + i) ** (1 / m) - 1)
 
 
 def effective(i_m: float, m: int = 12) -> float:
-    """Effective annual rate from a nominal rate convertible m-thly: (1 + i⁽ᵐ⁾/m)^m − 1."""
+    """Convert a nominal annual rate convertible ``m`` times a year to the effective annual rate: (1 + i⁽ᵐ⁾/m)^m − 1.
+
+    Parameters
+    ----------
+    i_m : float
+        Nominal annual rate i⁽ᵐ⁾ as a decimal (0.06 with ``m=12`` means
+        0.5 % a month).
+    m : int, default 12
+        Compounding periods per year.
+
+    Returns
+    -------
+    float
+        The effective annual rate.
+
+    Examples
+    --------
+    >>> sc.effective(0.06, 12)
+    """
     return (1 + i_m / m) ** m - 1
 
 
 def force(i: float) -> float:
-    """Force of interest δ = ln(1 + i)."""
+    """Convert an effective annual rate to the force of interest (the continuously compounded rate): δ = ln(1 + i).
+
+    Parameters
+    ----------
+    i : float
+        Effective annual rate as a decimal.
+
+    Returns
+    -------
+    float
+        The force of interest δ.
+    """
     return math.log(1 + i)
 
 
 def from_force(delta: float) -> float:
-    """Effective annual rate from a force of interest: e^δ − 1."""
+    """Convert a force of interest (a continuously compounded rate) to the effective annual rate: i = e^δ − 1.
+
+    Parameters
+    ----------
+    delta : float
+        Force of interest δ as a decimal.
+
+    Returns
+    -------
+    float
+        The effective annual rate.
+    """
     return math.exp(delta) - 1
 
 
 def discount_rate(i: float) -> float:
-    """Annual discount rate d = i / (1 + i)."""
+    """Convert an effective annual interest rate to the annual rate of discount: d = i / (1 + i), the interest paid in advance.
+
+    Parameters
+    ----------
+    i : float
+        Effective annual interest rate as a decimal.
+
+    Returns
+    -------
+    float
+        The discount rate d (so that 1 − d = v = 1 / (1 + i)).
+    """
     return i / (1 + i)
 
 
 def pv(cashflows: Sequence[float], rate: Curve, times: Optional[Sequence[float]] = None) -> float:
-    """Present value of cash flows at ``times`` (default 1, 2, …) under a flat rate or a curve (zero rates by tenor)."""
+    """Discount a stream of cash flows to today and add them up: the present value (PV), at a flat rate or on a curve.
+
+    PV = Σ CF_t · (1 + z_t)^(−t), where z_t is the zero rate for time t.
+
+    Parameters
+    ----------
+    cashflows : sequence of float
+        The cash flows, in time order.
+    rate : float, dict, Series, list of pairs, DataFrame or None
+        A flat annual rate (``0.04``), or a curve of zero rates (spot rates,
+        annual-compound) by tenor in years, in any of these shapes:
+
+        - ``{tenor: rate}``, for example ``{1: 0.03, 5: 0.04, 10: 0.045}``;
+        - a Series of rates indexed by tenor;
+        - a list of ``(tenor, rate)`` pairs;
+        - a DataFrame with a tenor column (named like ``tenor``,
+          ``maturity``, ``term``, ``years``) and a rate column (named like
+          ``rate``, ``zero_rate``, ``spot``, ``yield``).
+
+        Rates are decimals (0.04 = 4 %). In a list of pairs or a DataFrame,
+        rates are read as percentages and divided by 100 when any of them is
+        above 1; a flat rate, a dict or a Series is taken as given. Between
+        quoted tenors the rate is interpolated linearly; before the first and
+        after the last it is held flat.
+        ``None`` means a flat 4 %.
+    times : sequence of float, optional
+        Payment time of each cash flow, in years. Left out, the cash flows
+        fall at times 1, 2, 3, ... (the first one a year from now).
+
+    Returns
+    -------
+    float
+        The present value.
+
+    Examples
+    --------
+    >>> sc.pv([100] * 5, 0.05)
+    >>> sc.pv([100, 100, 1100], {1: 0.03, 3: 0.04}, times=[1, 2, 3])
+    """
     cf = np.asarray(cashflows, dtype=float)
     t = np.arange(1, cf.size + 1, dtype=float) if times is None else np.asarray(times, dtype=float)
     return float(np.sum(cf * zero_to_df(_zero_at(rate, t), t)))
 
 
 def npv(rate: float, cashflows: Sequence[float], t0: bool = True) -> float:
-    """Net present value of cash flows starting at time 0 (``t0=True``, Excel-unlike) or time 1."""
+    """Compute the net present value (NPV) of yearly cash flows at a flat rate, the first one falling today.
+
+    NPV = Σ CF_t · (1 + rate)^(−t). With the default the first cash flow is
+    at time 0 (typically the outlay); note that Excel's ``NPV`` puts the
+    first one at time 1, which is ``t0=False`` here.
+
+    Parameters
+    ----------
+    rate : float
+        Effective rate per period as a decimal.
+    cashflows : sequence of float
+        The cash flows, one per period, in time order (outlays negative).
+    t0 : bool, default True
+        ``True``: the first cash flow is at time 0. ``False``: it is at
+        time 1, one period from now.
+
+    Returns
+    -------
+    float
+        The net present value.
+
+    Examples
+    --------
+    >>> sc.npv(0.10, [-100, 60, 60])
+    """
     cf = np.asarray(cashflows, dtype=float)
     t = np.arange(0 if t0 else 1, cf.size + (0 if t0 else 1), dtype=float)
     return float(np.sum(cf * (1 + rate) ** -t))
 
 
 def irr(cashflows: Sequence[float], lo: float = -0.99, hi: float = 10.0, tol: float = 1e-10) -> float:
-    """Internal rate of return by bisection on NPV(t0) = 0; raises when no sign change in [lo, hi]."""
+    """Find the internal rate of return (IRR): the rate at which the net present value (NPV) of the cash flows is zero.
+
+    Solved by bisection between ``lo`` and ``hi``, with the first cash flow
+    at time 0 as in ``npv``.
+
+    Parameters
+    ----------
+    cashflows : sequence of float
+        The cash flows, one per period starting at time 0 (outlays
+        negative). They must change sign at least once.
+    lo : float, default -0.99
+        Lower end of the search bracket (−99 %).
+    hi : float, default 10.0
+        Upper end of the search bracket (1000 %).
+    tol : float, default 1e-10
+        Stop when the NPV, or the width of the bracket, is below this.
+
+    Returns
+    -------
+    float
+        The rate per period as a decimal.
+
+    Raises
+    ------
+    ValueError
+        When the NPV has the same sign at ``lo`` and at ``hi``, so no root
+        is bracketed.
+
+    Examples
+    --------
+    >>> sc.irr([-100, 60, 60])
+    """
     f_lo, f_hi = npv(lo, cashflows), npv(hi, cashflows)
     if f_lo * f_hi > 0:
         raise ValueError("IRR not bracketed: NPV has the same sign at both ends")
@@ -93,7 +272,40 @@ def irr(cashflows: Sequence[float], lo: float = -0.99, hi: float = 10.0, tol: fl
 
 
 def annuity_certain(n: float, i: float, due: bool = False, m: int = 1, increasing: bool = False) -> float:
-    """a⁽ᵐ⁾_n (immediate) or ä_n (``due``); ``increasing`` gives (Ia)_n / (Iä)_n."""
+    """Compute the present value of an annuity-certain: 1 a year for ``n`` years, paid whether or not anyone survives.
+
+    Level annuity: a⁽ᵐ⁾_n = (1 − vⁿ) / i⁽ᵐ⁾ when paid in arrears (an
+    immediate annuity) and ä⁽ᵐ⁾_n = (1 − vⁿ) / d⁽ᵐ⁾ when paid in advance (an
+    annuity-due), where v = 1 / (1 + i). With ``increasing=True`` the
+    payments are 1, 2, ..., n, one a year: (Ia)_n or (Iä)_n.
+
+    Parameters
+    ----------
+    n : float
+        Term in years.
+    i : float
+        Effective annual interest rate as a decimal. At ``i = 0`` the result
+        is the plain sum of the payments.
+    due : bool, default False
+        ``False``: payments at the end of each period (immediate annuity).
+        ``True``: payments at the start of each period (annuity-due).
+    m : int, default 1
+        Payments per year, each of 1/m (12 = monthly). Not used when
+        ``increasing=True``, which is always yearly.
+    increasing : bool, default False
+        ``True`` for the increasing annuity paying 1, 2, ..., n.
+
+    Returns
+    -------
+    float
+        The annuity factor: multiply by the yearly amount for a present
+        value.
+
+    Examples
+    --------
+    >>> sc.annuity_certain(10, 0.05)                  # a_10 at 5 %
+    >>> sc.annuity_certain(10, 0.05, due=True, m=12)  # monthly in advance
+    """
     if i == 0:
         return n * (n + 1) / 2 if increasing else float(n)
     vv = 1 / (1 + i)
@@ -107,12 +319,61 @@ def annuity_certain(n: float, i: float, due: bool = False, m: int = 1, increasin
 
 
 def accumulation(n: float, i: float, due: bool = False) -> float:
-    """s_n (immediate) or s̈_n (``due``)."""
+    """Compute the accumulated value at time ``n`` of 1 paid every year for ``n`` years: s_n (in arrears) or s̈_n (in advance).
+
+    It is the annuity-certain carried forward with interest:
+    s_n = a_n · (1 + i)ⁿ.
+
+    Parameters
+    ----------
+    n : float
+        Term in years.
+    i : float
+        Effective annual interest rate as a decimal.
+    due : bool, default False
+        ``False``: payments at the end of each year (s_n). ``True``:
+        payments at the start of each year (s̈_n).
+
+    Returns
+    -------
+    float
+        The accumulation factor.
+
+    Examples
+    --------
+    >>> sc.accumulation(10, 0.05)
+    """
     return annuity_certain(n, i, due) * (1 + i) ** n
 
 
 def duration(cashflows: Sequence[float], rate: float, times: Optional[Sequence[float]] = None, modified: bool = False) -> float:
-    """Macaulay (or ``modified``) duration of a cash-flow stream at a flat annual rate."""
+    """Compute the duration of a stream of cash flows at a flat rate: the average time to payment, weighted by present value.
+
+    Macaulay duration = Σ t·CF_t·vᵗ / Σ CF_t·vᵗ, in years. Modified duration
+    = Macaulay / (1 + rate): the proportionate fall in present value for a
+    small rise in the rate.
+
+    Parameters
+    ----------
+    cashflows : sequence of float
+        The cash flows, in time order.
+    rate : float
+        Effective annual rate as a decimal.
+    times : sequence of float, optional
+        Payment time of each cash flow in years (default 1, 2, 3, ...).
+    modified : bool, default False
+        ``False`` returns the Macaulay duration; ``True`` the modified
+        duration.
+
+    Returns
+    -------
+    float
+        The duration in years.
+
+    Examples
+    --------
+    >>> sc.duration([5] * 9 + [105], 0.05)
+    """
     cf = np.asarray(cashflows, dtype=float)
     t = np.arange(1, cf.size + 1, dtype=float) if times is None else np.asarray(times, dtype=float)
     disc = (1 + rate) ** -t
@@ -122,7 +383,31 @@ def duration(cashflows: Sequence[float], rate: float, times: Optional[Sequence[f
 
 
 def convexity(cashflows: Sequence[float], rate: float, times: Optional[Sequence[float]] = None) -> float:
-    """Convexity Σ t(t+1)·CF·vᵗ⁺² / P."""
+    """Compute the convexity of a stream of cash flows at a flat rate: how fast its duration changes as the rate moves.
+
+    Convexity = Σ t(t+1)·CF_t·vᵗ⁺² / P, where P is the present value: the
+    second derivative of P with respect to the rate, divided by P. With
+    modified duration D, a rate change Δ moves P by about
+    −D·Δ + ½·convexity·Δ².
+
+    Parameters
+    ----------
+    cashflows : sequence of float
+        The cash flows, in time order.
+    rate : float
+        Effective annual rate as a decimal.
+    times : sequence of float, optional
+        Payment time of each cash flow in years (default 1, 2, 3, ...).
+
+    Returns
+    -------
+    float
+        The convexity, in years squared.
+
+    Examples
+    --------
+    >>> sc.convexity([5] * 9 + [105], 0.05)
+    """
     cf = np.asarray(cashflows, dtype=float)
     t = np.arange(1, cf.size + 1, dtype=float) if times is None else np.asarray(times, dtype=float)
     p = np.sum(cf * (1 + rate) ** -t)
@@ -130,7 +415,38 @@ def convexity(cashflows: Sequence[float], rate: float, times: Optional[Sequence[
 
 
 def bond_price(face: float, coupon: float, n: int, yield_: float, m: int = 1, redemption: Optional[float] = None) -> float:
-    """Price of a bond paying coupon rate ``coupon`` ``m`` times a year for ``n`` years at nominal yield ``yield_`` (compounded m-thly)."""
+    """Price a fixed-coupon bond at a given yield: the present value of its coupons and its redemption amount.
+
+    Price = C·a_N + R·v^N at the rate j = ``yield_`` / m per coupon period,
+    where C = face × coupon / m is one coupon, N = n × m the number of
+    coupons and R the redemption amount. The price is for a coupon date
+    (no accrued interest).
+
+    Parameters
+    ----------
+    face : float
+        Face (nominal) value.
+    coupon : float
+        Annual coupon rate as a decimal of face (0.05 = 5 % a year).
+    n : int
+        Term to maturity in years.
+    yield_ : float
+        Nominal annual yield to maturity, compounded ``m`` times a year, as
+        a decimal.
+    m : int, default 1
+        Coupons per year (2 = half-yearly).
+    redemption : float, optional
+        Amount repaid at maturity. Left out, the face value.
+
+    Returns
+    -------
+    float
+        The price, in the units of ``face``.
+
+    Examples
+    --------
+    >>> sc.bond_price(100, 0.05, 10, 0.06, m=2)
+    """
     C = face * coupon / m
     j = yield_ / m
     N = n * m
@@ -139,7 +455,37 @@ def bond_price(face: float, coupon: float, n: int, yield_: float, m: int = 1, re
 
 
 def bond_yield(price: float, face: float, coupon: float, n: int, m: int = 1, redemption: Optional[float] = None) -> float:
-    """Nominal yield (compounded m-thly) solving price = bond_price(yield)."""
+    """Find the yield to maturity of a fixed-coupon bond from its price: the yield at which ``bond_price`` returns that price.
+
+    Solved by bisection between −50 % and 500 %; a yield outside that range
+    comes back as the nearer end of it.
+
+    Parameters
+    ----------
+    price : float
+        The bond's price at a coupon date (no accrued interest), in the
+        units of ``face``.
+    face : float
+        Face (nominal) value.
+    coupon : float
+        Annual coupon rate as a decimal of face.
+    n : int
+        Term to maturity in years.
+    m : int, default 1
+        Coupons per year (2 = half-yearly).
+    redemption : float, optional
+        Amount repaid at maturity. Left out, the face value.
+
+    Returns
+    -------
+    float
+        The nominal annual yield, compounded ``m`` times a year, as a
+        decimal.
+
+    Examples
+    --------
+    >>> sc.bond_yield(95, 100, 0.05, 10)
+    """
     lo, hi = -0.5, 5.0
     for _ in range(200):
         mid = (lo + hi) / 2
@@ -188,23 +534,97 @@ def _zero_at(curve: Curve, t: np.ndarray) -> np.ndarray:
 
 
 def zero_to_df(z: Union[float, np.ndarray], t: Union[float, np.ndarray]) -> np.ndarray:
-    """Discount factor from an annual-compound zero rate: (1+z)⁻ᵗ."""
+    """Convert a zero rate (spot rate, annual-compound) to a discount factor: (1+z)⁻ᵗ.
+
+    Parameters
+    ----------
+    z : float or array
+        Zero rate(s) as decimals.
+    t : float or array
+        Tenor(s) in years, one per rate (or one for all).
+
+    Returns
+    -------
+    ndarray
+        The discount factor(s): the value today of 1 paid at time ``t``.
+
+    Examples
+    --------
+    >>> sc.zero_to_df(0.05, [1, 2, 3])
+    """
     return (1 + np.asarray(z, dtype=float)) ** -np.asarray(t, dtype=float)
 
 
 def df_to_zero(p: Union[float, np.ndarray], t: Union[float, np.ndarray]) -> np.ndarray:
-    """Annual-compound zero rate from a discount factor: p^(−1/t) − 1."""
+    """Convert a discount factor to the zero rate (spot rate, annual-compound) it implies: p^(−1/t) − 1.
+
+    Parameters
+    ----------
+    p : float or array
+        Discount factor(s): the value today of 1 paid at time ``t``.
+    t : float or array
+        Tenor(s) in years, one per factor (or one for all).
+
+    Returns
+    -------
+    ndarray
+        The zero rate(s) as decimals.
+
+    Examples
+    --------
+    >>> sc.df_to_zero(0.9, 2)
+    """
     return np.asarray(p, dtype=float) ** (-1 / np.asarray(t, dtype=float)) - 1
 
 
 @tool
 def discount_curve(curve: Curve = None, df: Optional[pd.DataFrame] = None, *, max_tenor: Optional[int] = None) -> Table:
-    """Discount-curve table: tenor, zero rate, discount factor, 1y forward, annuity-certain a_n, for t = 1 … max_tenor.
+    """Build a discount-curve table from a flat rate or a few quoted zero rates: one row per whole year with the zero rate, discount factor, forward rate and annuity value.
 
-    ``curve`` is a flat rate, ``{tenor: rate}``, a Series by tenor, a list
-    of (tenor, rate) or a DataFrame with tenor + rate columns (percent
-    values are divided by 100). Linear interpolation between quoted tenors,
-    flat extrapolation beyond the last (use ``smith_wilson`` for a UFR).
+    The quoted rates are interpolated linearly to every whole tenor and held
+    flat beyond the last quote (``smith_wilson`` extrapolates to an ultimate
+    forward rate instead). Then v_t = (1 + z_t)^(−t), the one-year forward
+    rate is f(t−1, t) = v_{t−1} / v_t − 1, and a_n = Σ v_t is the value of 1
+    a year in arrears for n years.
+
+    Parameters
+    ----------
+    curve : float, dict, Series, list of pairs, DataFrame or None
+        A flat annual rate (``0.04``), or a curve of zero rates (spot rates,
+        annual-compound) by tenor in years, in any of these shapes:
+
+        - ``{tenor: rate}``, for example ``{1: 0.03, 5: 0.04, 10: 0.045}``;
+        - a Series of rates indexed by tenor;
+        - a list of ``(tenor, rate)`` pairs;
+        - a DataFrame with a tenor column (named like ``tenor``,
+          ``maturity``, ``term``, ``years``) and a rate column (named like
+          ``rate``, ``zero_rate``, ``spot``, ``yield``).
+
+        Rates are decimals (0.04 = 4 %). In a list of pairs or a DataFrame,
+        rates are read as percentages and divided by 100 when any of them is
+        above 1; a flat rate, a dict or a Series is taken as given. Between
+        quoted tenors the rate is interpolated linearly; before the first and
+        after the last it is held flat.
+        ``None`` (with no ``df``) means a flat 4 %.
+    df : DataFrame, optional
+        The quotes as a DataFrame with tenor and rate columns, as an
+        alternative to passing it as ``curve``.
+    max_tenor : int, optional
+        Last tenor of the table, in years. Left out: 30, or the last quoted
+        tenor when that is later.
+
+    Returns
+    -------
+    Table
+        One row per tenor 1, 2, ..., ``max_tenor`` with columns ``tenor``,
+        ``zero rate`` (annual-compound), ``discount factor``, ``1y forward``
+        (the rate for the year ending at that tenor) and
+        ``annuity-certain a_n``. The basis line says which quotes were used.
+
+    Examples
+    --------
+    >>> sc.discount_curve(0.05, max_tenor=10)
+    >>> sc.discount_curve({1: 0.03, 5: 0.04, 10: 0.045}, max_tenor=12)
     """
     t, r, label = _points(curve, df)
     notes = []
@@ -225,7 +645,30 @@ def discount_curve(curve: Curve = None, df: Optional[pd.DataFrame] = None, *, ma
 
 
 def forward_rates(zeros: Union[pd.Series, Sequence[float]], tenors: Optional[Sequence[float]] = None) -> pd.Series:
-    """One-period forward rates implied by annual-compound zero rates."""
+    """Derive the forward rates implied by a set of zero rates: the rate for each period between two consecutive tenors.
+
+    With discount factors P_t = (1 + z_t)^(−t), the forward rate from the
+    previous tenor s to t is (P_s / P_t)^(1/(t−s)) − 1, annual-compound. The
+    first one runs from time 0, so it equals the first zero rate.
+
+    Parameters
+    ----------
+    zeros : Series or sequence of float
+        Zero rates (spot rates, annual-compound) as decimals, in tenor
+        order.
+    tenors : sequence of float, optional
+        The tenor of each rate, in years. Left out: 1, 2, 3, ...
+
+    Returns
+    -------
+    Series
+        Named ``forward``, indexed by tenor: the forward rate for the period
+        ending at that tenor.
+
+    Examples
+    --------
+    >>> sc.forward_rates([0.03, 0.035, 0.04])
+    """
     z = np.asarray(pd.Series(zeros, dtype=float))
     t = np.asarray(tenors, dtype=float) if tenors is not None else np.arange(1, z.size + 1, dtype=float)
     p = (1 + z) ** -t
@@ -236,7 +679,30 @@ def forward_rates(zeros: Union[pd.Series, Sequence[float]], tenors: Optional[Seq
 
 
 def bootstrap_par(par: Union[pd.Series, Sequence[float]], tenors: Optional[Sequence[int]] = None) -> pd.Series:
-    """Zero rates bootstrapped from annual par (swap / coupon) rates at integer tenors 1..n."""
+    """Bootstrap zero rates from par rates: turn the coupon rates of bonds priced at par (or swap rates) into spot rates, one maturity at a time.
+
+    A par rate c_k is the annual coupon at which a k-year bond is worth its
+    face value, so 1 = c_k · Σ_{j≤k} P_j + P_k; solving year by year gives
+    the discount factors P_k, and the zero rate is P_k^(−1/k) − 1.
+
+    Parameters
+    ----------
+    par : Series or sequence of float
+        Par rates as decimals for maturities 1, 2, ..., n years, annual
+        coupons, in that order. Every yearly maturity must be present:
+        interpolate missing ones first.
+    tenors : sequence of int, optional
+        The maturities, which must be 1, 2, ..., n (the default).
+
+    Returns
+    -------
+    Series
+        Named ``zero``, indexed by tenor: the annual-compound zero rates.
+
+    Examples
+    --------
+    >>> sc.bootstrap_par([0.03, 0.035, 0.04])
+    """
     c = np.asarray(pd.Series(par, dtype=float))
     t = np.arange(1, c.size + 1) if tenors is None else np.asarray(tenors, dtype=int)
     dfs = []
@@ -261,11 +727,48 @@ def _wilson(t: np.ndarray, u: np.ndarray, alpha: float, omega: float) -> np.ndar
 @tool
 def smith_wilson(tenors: Sequence[float], rates: Sequence[float], *, ufr: float = 0.042, alpha: float = 0.1, max_tenor: int = 60,
                  zero_input: bool = True, compounding: str = "annual") -> Table:
-    """EIOPA Smith–Wilson: fit the observed zero (or par) rates exactly and extrapolate to the ultimate forward rate.
+    """Extend a yield curve beyond its last quoted tenor with the Smith-Wilson method, converging to an ultimate forward rate (UFR).
 
-    ``ufr`` is annual-compound (converted to continuous ω = ln(1+UFR)
-    internally); ``alpha`` is the convergence speed. Returns tenor, zero
-    rate, discount factor and forward for 1 … ``max_tenor``.
+    This is the method EIOPA (the European Insurance and Occupational
+    Pensions Authority) prescribes for Solvency II risk-free curves. The
+    curve reproduces every observed rate exactly; past the last one its
+    forward rate moves toward the UFR at a speed set by ``alpha``.
+    P(t) = e^(−ωt) + Σ ζ_j W(t, u_j), with ω = ln(1 + UFR) and W the Wilson
+    kernel.
+
+    Parameters
+    ----------
+    tenors : sequence of float
+        Maturities of the observed rates, in years (whole years when
+        ``zero_input=False``).
+    rates : sequence of float
+        The observed rates, annual-compound, as decimals, one per tenor.
+        They are read as percentages and divided by 100 when any is above 1.
+    ufr : float, default 0.042
+        Ultimate forward rate, annual-compound, as a decimal (4.2 %).
+    alpha : float, default 0.1
+        Convergence speed: the larger it is, the sooner the forward rate
+        reaches the UFR. EIOPA uses a floor of 0.05.
+    max_tenor : int, default 60
+        Last tenor of the table, in years.
+    zero_input : bool, default True
+        What ``rates`` are. ``True``: zero-coupon (spot) rates. ``False``:
+        par rates, the coupons of annual-coupon bonds priced at par (swap
+        rates).
+    compounding : str, default "annual"
+        Reserved. Rates are always annual-compound; the value has no effect.
+
+    Returns
+    -------
+    Table
+        One row per tenor 1, 2, ..., ``max_tenor`` with columns ``tenor``,
+        ``zero rate``, ``discount factor`` and ``1y forward`` (the rate for
+        the year ending at that tenor). The notes give the formula and the
+        last observed tenor.
+
+    Examples
+    --------
+    >>> sc.smith_wilson([1, 2, 5, 10, 30], [0.032, 0.0325, 0.034, 0.035, 0.0344])
     """
     u = np.asarray(tenors, dtype=float)
     r = np.asarray(rates, dtype=float)
@@ -320,7 +823,40 @@ def _nss_design(t: np.ndarray, l1: float, l2: float) -> np.ndarray:
 
 @tool
 def nelson_siegel(tenors: Sequence[float], rates: Sequence[float], *, lam: Optional[float] = None, max_tenor: int = 60) -> Table:
-    """Nelson–Siegel fit z(t) = β₀ + β₁(1−e^{−λt})/(λt) + β₂((1−e^{−λt})/(λt) − e^{−λt}); λ by grid search unless given."""
+    """Fit a Nelson-Siegel curve to quoted zero rates: a smooth yield curve described by a level, a slope and a curvature.
+
+    z(t) = β₀ + β₁·(1−e^{−λt})/(λt) + β₂·((1−e^{−λt})/(λt) − e^{−λt}).
+    β₀ is the long-term level, β₁ the slope (short rate minus long rate),
+    β₂ the hump, and λ sets where the hump sits. For each λ the β are found
+    by least squares; λ itself is searched over 60 values from 0.05 to 2
+    unless you fix it. Unlike ``smith_wilson``, the curve smooths the quotes
+    rather than passing through each one.
+
+    Parameters
+    ----------
+    tenors : sequence of float
+        Maturities of the quoted rates, in years.
+    rates : sequence of float
+        Quoted zero rates, annual-compound, as decimals, one per tenor. They
+        are read as percentages and divided by 100 when any is above 1.
+    lam : float, optional
+        The decay λ. Left out (or 0), it is found by the grid search.
+    max_tenor : int, default 60
+        Last tenor of the table, in years.
+
+    Returns
+    -------
+    Table
+        One row per tenor 1, 2, ..., ``max_tenor`` with columns ``tenor``,
+        ``zero rate`` (fitted) and ``discount factor``. The notes give the
+        level, slope, curvature and the root mean squared error (RMSE) of
+        the fit; ``attrs["beta"]`` holds (β₀, β₁, β₂) and ``attrs["lam"]``
+        the λ used.
+
+    Examples
+    --------
+    >>> sc.nelson_siegel([1, 2, 3, 5, 7, 10, 20, 30], [2, 2.3, 2.5, 2.8, 3, 3.2, 3.5, 3.6])
+    """
     t = np.asarray(tenors, dtype=float)
     r = np.asarray(rates, dtype=float)
     if r.max() > 1:
@@ -347,7 +883,41 @@ def nelson_siegel(tenors: Sequence[float], rates: Sequence[float], *, lam: Optio
 
 @tool
 def nss(tenors: Sequence[float], rates: Sequence[float], *, lam1: Optional[float] = None, lam2: Optional[float] = None, max_tenor: int = 60) -> Table:
-    """Nelson–Siegel–Svensson (four β, two λ) by a coarse grid on (λ₁, λ₂) with linear β."""
+    """Fit a Nelson-Siegel-Svensson (NSS) curve to quoted zero rates: Nelson-Siegel with a second hump, for curves one hump cannot follow.
+
+    z(t) = β₀ + β₁·g(λ₁t) + β₂·(g(λ₁t) − e^{−λ₁t}) + β₃·(g(λ₂t) − e^{−λ₂t}),
+    with g(x) = (1 − e^{−x}) / x. For each pair (λ₁, λ₂) the four β are found
+    by least squares; the pair is searched on a 25 × 25 grid (λ₁ from 0.05
+    to 1.5, λ₂ from 0.05 to 3) unless you fix either.
+
+    Parameters
+    ----------
+    tenors : sequence of float
+        Maturities of the quoted rates, in years (at least four are needed
+        to pin down four β).
+    rates : sequence of float
+        Quoted zero rates, annual-compound, as decimals, one per tenor. They
+        are read as percentages and divided by 100 when any is above 1.
+    lam1 : float, optional
+        The first decay λ₁. Left out (or 0), it is searched.
+    lam2 : float, optional
+        The second decay λ₂. Left out (or 0), it is searched. It must
+        differ from ``lam1``.
+    max_tenor : int, default 60
+        Last tenor of the table, in years.
+
+    Returns
+    -------
+    Table
+        One row per tenor 1, 2, ..., ``max_tenor`` with columns ``tenor``,
+        ``zero rate`` (fitted) and ``discount factor``. The note gives the
+        root mean squared error (RMSE) of the fit; ``attrs["beta"]`` holds
+        (β₀, β₁, β₂, β₃) and ``attrs["lam"]`` the pair (λ₁, λ₂).
+
+    Examples
+    --------
+    >>> sc.nss([1, 2, 3, 5, 7, 10, 20, 30], [2, 2.3, 2.5, 2.8, 3, 3.2, 3.5, 3.6])
+    """
     t = np.asarray(tenors, dtype=float)
     r = np.asarray(rates, dtype=float)
     if r.max() > 1:
@@ -377,19 +947,64 @@ def nss(tenors: Sequence[float], rates: Sequence[float], *, lam1: Optional[float
 
 # ── Hull–White short rate ─────────────────────────────────────────────────
 
+def _hold_last(x: np.ndarray, n: int) -> np.ndarray:
+    """The first ``n`` values of ``x``; a shorter ``x`` is carried on at its last value."""
+    if x.size == 0:
+        raise ValueError("theta must hold at least one value")
+    return x[:n] if x.size >= n else np.concatenate([x, np.full(n - x.size, x[-1])])
+
+
 @tool
 def hull_white(r0: float = 0.04, *, a: float = 0.1, sigma: float = 0.01, theta: Union[float, Sequence[float], None] = None,
                horizon: int = 30, steps_per_year: int = 12, n_paths: int = 1000, seed: Optional[int] = 42) -> Table:
-    """One-factor Hull–White / Vasicek short-rate paths: dr = (θ(t) − a·r)dt + σ dW, Euler on a monthly grid.
+    """Simulate paths of the short interest rate under the one-factor Hull-White model (Vasicek when θ is constant).
 
-    ``theta`` defaults to a·r0 (mean-reverting to r0); a vector gives θ per
-    year. Returns per-step mean / p5 / p95 short rate and the mean discount
-    factor (the Monte-Carlo zero curve) in ``attrs["paths"]``.
+    The short rate follows dr = (θ(t) − a·r)dt + σ dW: it is pulled toward
+    the level θ / a at speed ``a`` and shaken by normal shocks of volatility
+    σ. Paths are stepped by the Euler scheme, ``steps_per_year`` steps a
+    year (monthly by default). Averaging exp(−∫r dt) over the paths gives the
+    model's price of a zero-coupon bond at each date.
+
+    Parameters
+    ----------
+    r0 : float, default 0.04
+        The short rate today, as a decimal.
+    a : float, default 0.1
+        Mean-reversion speed per year.
+    sigma : float, default 0.01
+        Volatility of the short rate per year (0.01 = 1 percentage point).
+    theta : float or sequence of float, optional
+        The drift level θ. Left out: a × r0, so the rate reverts to ``r0``.
+        A number: that θ throughout (the rate reverts to θ / a). A sequence:
+        one θ per year; when there are fewer than ``horizon`` values the
+        last one is kept for the remaining years.
+    horizon : int, default 30
+        Years to simulate.
+    steps_per_year : int, default 12
+        Time steps per year (12 = monthly).
+    n_paths : int, default 1000
+        Number of simulated paths.
+    seed : int or None, default 42
+        Seed of the random generator, so the same call gives the same
+        paths; ``None`` gives a different draw each time.
+
+    Returns
+    -------
+    Table
+        One row per time step with columns ``t`` (time in years), ``mean``,
+        ``p5`` and ``p95`` (the mean and the 5th and 95th percentiles of the
+        short rate across paths) and ``mean df`` (the mean discount factor
+        to that time: the Monte Carlo zero-coupon price). ``attrs["paths"]``
+        holds every simulated rate as an array of steps × paths.
+
+    Examples
+    --------
+    >>> hw = sc.hull_white(0.04, a=0.1, sigma=0.01, horizon=10, n_paths=500)
     """
     rng = np.random.default_rng(seed)
     n = horizon * steps_per_year
     dt = 1 / steps_per_year
-    th = np.full(n, a * r0) if theta is None else (np.full(n, float(theta)) if np.isscalar(theta) else np.repeat(np.asarray(theta, dtype=float), steps_per_year)[:n])
+    th = np.full(n, a * r0) if theta is None else (np.full(n, float(theta)) if np.isscalar(theta) else _hold_last(np.repeat(np.asarray(theta, dtype=float), steps_per_year), n))
     r = np.full(n_paths, r0, dtype=float)
     rates = np.empty((n, n_paths))
     for k in range(n):

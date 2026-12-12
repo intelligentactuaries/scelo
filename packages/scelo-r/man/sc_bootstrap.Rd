@@ -7,27 +7,48 @@
 sc_bootstrap(tri, n = 1000, seed = 42, process = TRUE, average = "volume")
 }
 \arguments{
-\item{tri}{A triangle (see \code{\link[=sc_triangle]{sc_triangle()}}), numeric matrix or long claims file.}
+\item{tri}{The triangle (see \code{\link[=sc_triangle]{sc_triangle()}} and \code{\link[=sc_from_wide]{sc_from_wide()}}),
+cumulative or incremental, or a numeric matrix with origins in rows and
+development lags in columns. A long claims file is also accepted: it is
+turned into a triangle first with \code{sc_triangle(tri)} and its inferred
+columns.}
 
-\item{n}{Number of simulations.}
+\item{n}{Number of simulated pseudo-triangles.}
 
-\item{seed}{Seed for R's RNG, or \code{NULL} to continue the session's stream.}
+\item{seed}{Seed for R's random number generator, so the same call gives
+the same figures; \code{NULL} continues the session's stream.}
 
-\item{process}{Add gamma process error (\code{TRUE}) or estimation error only.}
+\item{process}{\code{TRUE} (the default) adds process error (gamma draws with
+mean equal to the projected increment and variance φ × mean); \code{FALSE}
+leaves estimation error only.}
 
-\item{average}{\code{"volume"} (weighted), \code{"simple"} or \code{"regression"} link ratios.}
+\item{average}{How each link ratio (the factor from one development lag to
+the next) is averaged over the origins: \code{"volume"} (the default), the
+volume-weighted classical chain-ladder factor f_k = Σ C(o,k+1) / Σ C(o,k);
+\code{"simple"}, the plain mean of the individual ratios C(o,k+1) / C(o,k);
+or \code{"regression"}, least squares through the origin,
+Σ C(o,k)·C(o,k+1) / Σ C(o,k)². Any other value is refused.}
 }
 \value{
-A \link{scelo_reserving} result (method \code{"bootstrap"}).
+A \link{scelo_reserving} result (method \code{"bootstrap"}). Its \code{table} has
+the chain-ladder columns plus \code{se} (standard deviation of the simulated
+reserve); here \code{ibnr} is the MEAN simulated reserve, so it is close to
+but not equal to the chain-ladder figure. \code{se} and \code{cv} on the result
+are the total's. \code{detail} holds \code{p5}, \code{p50}, \code{p75}, \code{p95} and \code{p99}
+(quantiles of the total reserve), \code{totals} (every simulated total),
+\code{by_origin} (simulations × origins) and \code{phi} (the dispersion φ).
 }
 \description{
-England & Verrall: resample the scaled Pearson residuals of the
-incremental over-dispersed Poisson fit, refit each pseudo-triangle by
-chain ladder, project, and add gamma process error. Returns the mean
-reserve with SE and the p5 / p50 / p75 / p95 / p99 quantiles of the total
-in \code{detail} (and the simulated totals in \code{detail$totals}, per origin in
-\code{detail$by_origin}). Uses R's RNG: \code{seed} makes a run reproducible (the
-session's RNG state is restored afterwards).
+Simulates the distribution of the reserve by bootstrapping the triangle
+(over-dispersed Poisson model, ODP, England & Verrall). The chain ladder
+is fitted, the scaled Pearson residuals of the incremental amounts are
+resampled with replacement to make \code{n} pseudo-triangles, each is refitted
+by chain ladder and projected, and (with \code{process = TRUE}) every future
+increment is drawn from a gamma distribution so that process error is
+included as well as estimation error. The result is a full distribution
+of the reserve, not only a standard error. No tail factor is applied.
+Uses R's random number generator: \code{seed} makes a run reproducible (the
+session's random state is restored afterwards).
 }
 \examples{
 sc_bootstrap(sc_triangle(sc_sample("claims")), n = 200, seed = 1)

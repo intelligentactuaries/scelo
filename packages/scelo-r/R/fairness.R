@@ -23,19 +23,56 @@
 
 #' Group fairness metrics
 #'
-#' Per level of `group`: n, base rate, selection rate, disparate impact,
-#' TPR / FPR, precision (calibration of the positive decision) and the mean
-#' score, with the parity gaps in the notes. `pred` may be a probability /
-#' score (thresholded at `threshold`) or a 0/1 decision; `y` a 0/1 outcome.
-#' Disparate impact is each group's selection rate over the best-off
-#' group's (the four-fifths rule flags < 0.8).
+#' Compares how a score or a decision treats each group: how often each
+#' group is selected, and how often the decision is right or wrong for it.
 #'
-#' @param df A data frame.
-#' @param y Outcome column (0/1, logical, or yes / true strings).
-#' @param pred Score or decision column.
-#' @param group Protected-group column.
-#' @param threshold Decision threshold for a score.
-#' @return A `scelo_table`, one row per group.
+#' Use it to check a pricing, underwriting, claims or fraud model for
+#' unequal treatment of, say, the sexes or the provinces. The rows are split
+#' by `group`; in each group the decision (`pred`) is set against what
+#' actually happened (`y`), and the table gives one row per group with the
+#' measures listed under Value. The notes then state the gaps between the
+#' groups, which are the standard fairness tests:
+#'
+#' * demographic parity: every group is selected at the same rate (the gap
+#'   is the highest selection rate minus the lowest);
+#' * disparate impact: each group's selection rate divided by the highest
+#'   group's. The four-fifths rule flags a ratio below 0.8;
+#' * equal opportunity: among the cases whose outcome was 1, every group is
+#'   selected at the same rate (the gap in the true positive rate);
+#' * equalised odds: that, and the same among the cases whose outcome was 0
+#'   (the gap in the false positive rate).
+#'
+#' "Selected" means a positive decision, whatever that is in your data. If a
+#' positive decision is the bad one (flagged for investigation, declined),
+#' the group with the highest rate is the worst treated, not the best.
+#'
+#' @param df A data frame with one row per case (policy, applicant, claim).
+#' @param y Column holding what actually happened: 1 / 0, `TRUE` / `FALSE`,
+#'   or text, where `1`, `true`, `yes`, `y` and `t` (any case) count as 1
+#'   and anything else as 0.
+#' @param pred Column holding the model's output: either a decision already
+#'   (only 0 and 1), or a score or probability. It is read as a score when
+#'   any value lies strictly between 0 and 1 or above 1, and is then turned
+#'   into a decision: 1 where the score is at or above `threshold`.
+#' @param group Column holding the group of each case (sex, province, age
+#'   band). Its values are read as text labels.
+#' @param threshold The score at or above which the decision is positive.
+#'   Not used when `pred` is already a 0 / 1 decision.
+#' @return A `scelo_table` with one row per group, in order of first
+#'   appearance: the `group` column under its own name (the group's label);
+#'   `n` (number of cases); `base_rate` (share of the group whose outcome
+#'   `y` is 1); `selection_rate` (share of the group with a positive
+#'   decision); `tpr` (true positive rate, TPR: the share of the group's
+#'   outcome-1 cases that got a positive decision); `fpr` (false positive
+#'   rate, FPR: the share of the group's outcome-0 cases that got a positive
+#'   decision); `precision` (of the group's positive decisions, the share
+#'   whose outcome was 1: calibration of the positive decision);
+#'   `mean_score` (mean of `pred`); `disparate_impact` (the group's
+#'   selection rate divided by the highest selection rate of any group, so 1
+#'   for that group). The notes give the demographic parity gap, the lowest
+#'   disparate impact and whether it passes the four-fifths rule, the
+#'   equal-opportunity (TPR) gap and the equalised-odds FPR gap. The basis
+#'   records the threshold.
 #' @examples
 #' df <- data.frame(g = rep(c("a", "b"), 50), y = rep(c(0, 1, 1, 0), 25),
 #'                  score = rep(c(0.7, 0.4, 0.8, 0.3), 25))
@@ -75,19 +112,37 @@ sc_fairness <- function(df, y, pred, group, threshold = 0.5) {
 
 #' Disparate impact
 #'
-#' Selection rate of each group relative to the best-off group (a score is
-#' thresholded at `threshold` when it has values strictly between 0 and 1).
-#' `sc_parity()` is an alias.
+#' Divides each group's selection rate by the highest group's: the ratio the
+#' four-fifths rule tests.
 #'
-#' @inheritParams sc_fairness
-#' @return A named numeric vector, one entry per group (sorted), max = 1.
+#' The selection rate of a group is the share of its cases with a positive
+#' decision. Disparate impact is that rate divided by the rate of the group
+#' selected most often, so the most-selected group scores 1 and the others
+#' score between 0 and 1. Under the four-fifths rule a ratio below 0.8 calls
+#' for an explanation. `sc_parity()` is another name for this function;
+#' [sc_fairness()] gives the same ratio beside the other group measures.
+#'
+#' @param df A data frame with one row per case.
+#' @param pred Column holding a 0 / 1 decision, or a score. When any value
+#'   lies strictly between 0 and 1, or above 1, the column is read as a score
+#'   and cut at `threshold` (the same reading as [sc_fairness()]); otherwise
+#'   its 0 / 1 values are averaged as they are.
+#' @param group Column holding the group of each case. Its values are read
+#'   as text labels.
+#' @param threshold The score at or above which the decision is positive.
+#'   Not used when `pred` is already a 0 / 1 decision.
+#' @return A named numeric vector with one value per group, named by the
+#'   group's label in sorted order: its selection rate divided by the highest
+#'   selection rate. The highest is 1.
 #' @examples
 #' df <- data.frame(g = rep(c("a", "b"), 50), score = rep(c(0.7, 0.4, 0.8, 0.3), 25))
 #' sc_disparate_impact(df, "score", "g")
 #' @export
 sc_disparate_impact <- function(df, pred, group, threshold = 0.5) {
   pp <- .sc_num_or_na(df[[pred]])
-  dec <- if (any(pp > 0 & pp < 1, na.rm = TRUE)) as.numeric(!is.na(pp) & pp >= threshold) else pp
+  # the same reading of `pred` as sc_fairness(): anything that is not plain 0 / 1 is a score to cut at the threshold
+  score_like <- (!all(is.na(pp)) && max(pp, na.rm = TRUE) > 1) || any(pp > 0 & pp < 1, na.rm = TRUE)
+  dec <- if (score_like) as.numeric(!is.na(pp) & pp >= threshold) else pp
   g <- as.character(df[[group]])
   keep <- !is.na(g)
   lv <- sort(unique(g[keep]), method = "radix")
@@ -107,22 +162,51 @@ sc_parity <- sc_disparate_impact
 
 #' Protected-direction audit
 #'
-#' How much of a prediction's variation beyond the legitimate factors aligns
-#' with a protected attribute. `pred` is residualised on `legitimate` (OLS);
-#' `alignment` = corr(residual, protected)^2 * var(residual) / var(pred);
-#' `disparity` = standardised mean gap in `pred` between the protected median
-#' split; `fit_to_legitimate` the R-squared of `pred` against its legitimate
-#' fit. The `after` row replaces `pred` with its legitimate fit plus the
-#' residual orthogonalised to the protected attribute; that mitigated
-#' prediction is the `mitigated` attribute of the result (named by the rows
-#' used).
+#' Tests a prediction for indirect discrimination: how much of what the
+#' legitimate rating factors do not explain lines up with a protected
+#' attribute.
 #'
-#' @param df A data frame.
-#' @param pred Prediction column.
-#' @param protected Protected-attribute column (numeric or 0/1).
-#' @param legitimate Character vector of legitimate rating-factor columns.
-#' @return A `scelo_table` with rows `before` and `after`: `stage`,
-#'   `alignment`, `disparity`, `fit_to_legitimate`.
+#' A model can discriminate indirectly: it never sees the protected
+#' attribute (sex, race, disability) but leans on other inputs that stand in
+#' for it. This audit looks for that in the predictions themselves:
+#'
+#' 1. `pred` is regressed on the `legitimate` factors by ordinary least
+#'    squares (OLS). The fitted part is what those factors explain; the
+#'    residual is everything else in the prediction.
+#' 2. `alignment` = corr(residual, protected)^2 * var(residual) / var(pred):
+#'    the share of the prediction's variance that is both unexplained by the
+#'    legitimate factors and in line with the protected attribute. 0 means
+#'    the unexplained part has nothing to do with it.
+#' 3. `disparity` = the absolute gap in mean prediction between the rows at
+#'    or above the median of `protected` and the rows below it, divided by
+#'    the standard deviation of the prediction. For a 0 / 1 indicator that
+#'    is the gap between the two groups in standard deviations.
+#' 4. `fit_to_legitimate` says how closely the prediction follows its
+#'    legitimate fit: 1 - sum((prediction - fit)^2) / sum((fit - mean
+#'    fit)^2), so 1 means identical.
+#'
+#' The `after` row repeats the three figures for a mitigated prediction: the
+#' legitimate fit plus the residual with its straight-line dependence on the
+#' protected attribute taken out. Alignment falls to zero by construction;
+#' the row shows what disparity is left and how closely the mitigated
+#' prediction follows the legitimate fit.
+#'
+#' Rows with a missing value in any of the columns are left out; at least 10
+#' complete rows are needed.
+#'
+#' @param df A data frame with one row per case.
+#' @param pred Numeric column holding the prediction to audit (a premium, a
+#'   rate, a score).
+#' @param protected Numeric column holding the protected attribute: a 0 / 1
+#'   indicator of group membership, or a numeric stand-in. A text column
+#'   raises an error that shows how to make the indicator.
+#' @param legitimate Character vector of numeric columns that may properly
+#'   drive the prediction (age, sum assured, claims history).
+#' @return A `scelo_table` with two rows, `before` and `after` mitigation,
+#'   and columns `stage`, `alignment`, `disparity` and `fit_to_legitimate`
+#'   as defined above. The basis names the legitimate factors and the number
+#'   of rows used. The `mitigated` attribute holds the mitigated prediction,
+#'   named by the rows used.
 #' @examples
 #' set.seed(1)
 #' df <- data.frame(age = sample(18:69, 400, TRUE), prot = rbinom(400, 1, 0.3))

@@ -9,16 +9,28 @@ sc_predict(model, df, offset = NULL)
 \arguments{
 \item{model}{A \code{scelo_glm} from \code{\link[=sc_glm]{sc_glm()}}.}
 
-\item{df}{New data (the response column need not be present).}
+\item{df}{The new rows. It needs the columns on the right of the formula
+(and the offset column, when the model has one); the response column
+need not be there.}
 
-\item{offset}{Offset column name, or a numeric vector of exposures.}
+\item{offset}{The exposure of each new row: a column name, or a numeric
+vector of the values themselves. It enters as log(offset). \code{NULL}: the
+column the model was fitted with is used.}
 }
 \value{
-A numeric vector of predicted means.
+A numeric vector: the predicted mean of each row, on the scale of
+the response (expected claims for the row's exposure, expected amount,
+...).
 }
 \description{
-Predicted means for new data. The offset is the model's offset column by
-default; pass another column name or a vector of exposures.
+Predicts the mean response for new rows from a fitted model's
+coefficients.
+}
+\details{
+The new rows are encoded like the training data (a categorical level the
+model never saw gets the base level's effect), multiplied by the
+coefficients, the offset is added and the link is inverted.
+\code{predict(model, newdata)} does the same.
 }
 \examples{
 claims <- sc_sample("claims")

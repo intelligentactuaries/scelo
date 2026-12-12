@@ -7,22 +7,39 @@
 sc_freq_sev(df, by = NULL, count = NULL, amount = NULL, exposure = NULL)
 }
 \arguments{
-\item{df}{A data frame.}
+\item{df}{A data frame with one row per policy or per claim.}
 
-\item{by}{Grouping column(s); \code{NULL} for one row.}
+\item{by}{Column or columns to group by. \code{NULL}: the whole frame is one
+row.}
 
-\item{count}{Claim-count column (inferred by alias; absent: a claim is a positive amount).}
+\item{count}{Column holding the number of claims on each row. \code{NULL}: it
+is looked up by name (\code{count}, \code{policy_count}, \code{n}, \code{number},
+\code{claim_count}, \code{frequency}, \code{num_claims}, ...); when there is none,
+each row with a positive amount counts as one claim.}
 
-\item{amount}{Claim-amount column (inferred by alias).}
+\item{amount}{Column holding the claim amount. \code{NULL}: it is looked up by
+name (\code{paid}, \code{incurred}, \code{paid_amount}, \code{claims}, \code{claim_amount},
+\code{amount}, \code{loss}, ...).}
 
-\item{exposure}{Exposure column (inferred by alias; absent: 1 per row).}
+\item{exposure}{Column holding the exposure of each row (policy years,
+vehicle years). \code{NULL}: it is looked up by name (\code{exposure}, \code{exposed},
+\code{etr}, \code{policy_years}, ...); when there is none, each row counts as one
+unit of exposure.}
 }
 \value{
-A \code{scelo_table}.
+A \code{scelo_table} with one row per group and, when grouped, a last
+row \code{total}: the \code{by} columns, \code{exposure}, \code{claims}, \code{amount} (each
+summed), \code{frequency}, \code{severity} (\code{NA} for a group with no claims) and
+\code{pure_premium}.
 }
 \description{
-Exposure, claims, frequency (claims / exposure), severity (amount /
-claims) and pure premium (amount / exposure) per group, with a total row.
+Summarises claims experience by group: exposure, number of claims, claim
+frequency, average claim (severity) and pure premium.
+}
+\details{
+The three ratios are frequency = claims / exposure, severity = amount /
+claims and pure premium = amount / exposure, which is frequency times
+severity: the claims cost per unit of exposure.
 }
 \examples{
 sc_freq_sev(sc_sample("claims"), "line", amount = "paid")

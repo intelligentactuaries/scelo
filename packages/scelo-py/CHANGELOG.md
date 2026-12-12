@@ -1,5 +1,83 @@
 # Changelog
 
+## 0.1.3 (2026-12-12)
+
+A round of fixes from people using the library, and a description for
+every function that says what it does and what each argument takes.
+
+Asked for:
+
+- **Cleaning one column at a time.** `sc.clean` takes `{column: method}`,
+  for example `sc.clean(df, {"premium": "parse-numbers", "age": ["sentinels",
+  "median"]})`, with settings where a method has them
+  (`{"age": {"impute": 40}}`). `columns=[...]` limits the usual plan to the
+  columns you name. `sc.clean(df)` and `sc.clean(df, "all")` are unchanged.
+- **Combining more than two datasets.** `sc.join`, `sc.append`, `sc.stack`,
+  `sc.combine` and `sc.suggest_combine` take any number of datasets
+  (`sc.join(policies, claims, regions, key="policy_id")`, or one list).
+  Calls with two datasets give what they gave before.
+- **Argument help in the editor.** Every public function has a description
+  with a Parameters section naming each argument and its options, and the
+  package ships type information (`py.typed`), so VS Code and other editors
+  show the arguments of the function you are typing, not `(*args, **kwargs)`.
+  Abbreviations (CSM, SCR, SVD, PV, t2m and the rest) are spelled out where
+  they are first used.
+
+Fixed:
+
+- **The swarm.** `sc.connect(url)` now checks the address and warns at once
+  when nothing answers there. The error says that the swarm is a separate
+  program that Scelo IDE runs, names the address that was tried (the one you
+  gave, not the default), and says how to start it. When no address was
+  given and the IDE had to take the next free port, the client finds it.
+- **Charts on a damaged matplotlib install.** Every chart failed with
+  `FileNotFoundError: ... LastResortHE-Regular.ttf` where that file of
+  matplotlib 3.11 is missing or unreadable (installs inside OneDrive and
+  other synced folders). The charts now draw without it.
+- **`sc.plot_csm` on onerous contracts.** The bundled `lifelib-mp` sample
+  is onerous on the default assumptions, so it has no CSM, and the chart
+  was two empty panels of zeros. It now says so, with the loss component
+  and the present values behind it. `sc.csm(mp,
+  sc.BasicTermAssumptions(premium_mult=3), ra=0.05)` gives the run-off
+  chart the R help shows.
+- **`sc.model_points` fed `sc.basicterm` a total as if it were per
+  policy.** `sum_assured` is now the mean per policy, as in lifelib's
+  model-point table, so a projection of grouped model points gives the same
+  claims as the policies they stand for. Before, claims of a group were
+  counted `policy_count` times.
+- **The safe boolean step lost the 1s and 0s.** In a yes / no column that
+  also held the numbers 1 and 0, `sc.clean(df)` (and `sc.booleans`) turned
+  those cells into missing values: 8 cells of the bundled `dirty` sample.
+  They are now read as true and false.
+- `sc.kaplan_meier` and `sc.exposure` read an event column of floats
+  (`1.0` / `0.0`); before, every row counted as censored. A column named
+  `censored` is no longer taken for the event column.
+- `sc.save(table, "x.html")` and `sc.export` write every row of a table;
+  tables of more than 60 rows were cut to a preview.
+- `sc.from_wide` reads column labels such as `"dev 0"` and takes an
+  `origin` column as the row labels.
+- `sc.hull_white` with fewer `theta` values than years keeps the last one,
+  where it failed with an IndexError.
+- `sc.aal` with `frequencies` leaves out an event whose loss is missing as
+  a pair, and refuses lists of different lengths.
+- `sc.disparate_impact` reads a score above 1 the way `sc.fairness` does
+  (cut at the threshold).
+- Distribution names ignore capitals on every path of `sc.aggregate_loss`
+  and in `sc.fit`.
+- Misspelt options are refused with the list of valid ones, where they
+  silently meant a default: `how=` of `sc.join`, `average=` of the
+  reserving functions, `method=` of `sc.tail` and `sc.aggregate_loss`,
+  `engine=` of `sc.glm`. `sc.qx("...")` with an unknown name says so.
+- `sc.impute(strategy=...)` refuses a misspelt strategy, where it filled
+  with the commonest value. `sc.diff` refuses a key that repeats, where it
+  failed with an IndexError. `sc.future_years` without named columns leaves
+  a column alone unless its values read as years (`payroll` contains `yr`).
+  The single-step helpers (`sc.trim` and the others) take `df.columns[:2]`
+  as well as a list.
+- `sc.report(..., to=)` creates the folder when it does not exist.
+- The tests in the source package run on their own (one of them needed
+  pytest imported).
+
 ## 0.1.2 (2026-12-07)
 
 Every tool takes the frame you have. Nullable (`Int64`, `Float64`,

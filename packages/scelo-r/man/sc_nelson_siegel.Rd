@@ -7,21 +7,33 @@
 sc_nelson_siegel(tenors, rates, lam = NULL, max_tenor = 60)
 }
 \arguments{
-\item{tenors}{Quoted tenors.}
+\item{tenors}{Maturities of the quoted rates, in years.}
 
-\item{rates}{Quoted zero rates (percent values are divided by 100).}
+\item{rates}{Quoted zero rates, annual-compound, as decimals, one per
+tenor. They are read as percentages and divided by 100 when any is
+above 1.}
 
-\item{lam}{Decay λ; \code{NULL} to search.}
+\item{lam}{The decay λ. Left \code{NULL} (or 0), it is found by the grid
+search.}
 
-\item{max_tenor}{Last tenor of the output.}
+\item{max_tenor}{Last tenor of the table, in years.}
 }
 \value{
-A \code{scelo_table} (tenor, zero rate, discount factor) with
-attributes \code{beta} and \code{lam}.
+A \code{scelo_table} with one row per tenor 1, 2, ..., \code{max_tenor} and
+columns \code{tenor}, \verb{zero rate} (fitted) and \verb{discount factor}. The notes
+give the level, slope, curvature and the root mean squared error (RMSE)
+of the fit; the attribute \code{beta} holds (β₀, β₁, β₂) and \code{lam} the λ
+used.
 }
 \description{
-z(t) = β₀ + β₁(1−e^(−λt))/(λt) + β₂((1−e^(−λt))/(λt) − e^(−λt)); λ by
-grid search (60 values in 0.05 ... 2) unless given, β by least squares.
+Fits a Nelson-Siegel curve to quoted zero rates: a smooth yield curve
+described by a level, a slope and a curvature.
+z(t) = β₀ + β₁(1−e^(−λt))/(λt) + β₂((1−e^(−λt))/(λt) − e^(−λt)).
+β₀ is the long-term level, β₁ the slope (short rate minus long rate), β₂
+the hump, and λ sets where the hump sits. For each λ the β are found by
+least squares; λ itself is searched over 60 values from 0.05 to 2 unless
+you fix it. Unlike \code{\link[=sc_smith_wilson]{sc_smith_wilson()}}, the curve smooths the quotes
+rather than passing through each one.
 }
 \examples{
 sc_nelson_siegel(c(1, 2, 3, 5, 7, 10, 20, 30), c(2, 2.3, 2.5, 2.8, 3, 3.2, 3.5, 3.6))

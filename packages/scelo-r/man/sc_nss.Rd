@@ -7,21 +7,30 @@
 sc_nss(tenors, rates, lam1 = NULL, lam2 = NULL, max_tenor = 60)
 }
 \arguments{
-\item{tenors}{Quoted tenors.}
+\item{tenors}{Maturities of the quoted rates, in years.}
 
-\item{rates}{Quoted zero rates (percent values are divided by 100).}
+\item{rates}{Quoted zero rates, annual-compound, as decimals, one per
+tenor. They are read as percentages and divided by 100 when any is
+above 1.}
 
-\item{lam1, lam2}{Decays; \code{NULL} to search.}
+\item{lam1, lam2}{The two decays λ₁ and λ₂. Left \code{NULL} (or 0), each is
+searched. They must differ.}
 
-\item{max_tenor}{Last tenor of the output.}
+\item{max_tenor}{Last tenor of the table, in years.}
 }
 \value{
-A \code{scelo_table} (tenor, zero rate, discount factor) with
-attributes \code{beta} and \code{lam} (= \code{c(lam1, lam2)}).
+A \code{scelo_table} with one row per tenor 1, 2, ..., \code{max_tenor} and
+columns \code{tenor}, \verb{zero rate} (fitted) and \verb{discount factor}. The note
+gives the root mean squared error (RMSE) of the fit; the attribute
+\code{beta} holds (β₀, β₁, β₂, β₃) and \code{lam} the pair \code{c(lam1, lam2)}.
 }
 \description{
-Four β and two λ, by a coarse grid on (λ₁, λ₂) (25 × 25 values) with
-linear β.
+Fits a Nelson-Siegel-Svensson (NSS) curve to quoted zero rates:
+Nelson-Siegel with a second hump, for curves one hump cannot follow.
+z(t) = β₀ + β₁·g(λ₁t) + β₂·(g(λ₁t) − e^(−λ₁t)) + β₃·(g(λ₂t) − e^(−λ₂t)),
+with g(x) = (1 − e^(−x)) / x. For each pair (λ₁, λ₂) the four β are found
+by least squares; the pair is searched on a 25 × 25 grid (λ₁ from 0.05 to
+1.5, λ₂ from 0.05 to 3) unless you fix either.
 }
 \examples{
 sc_nss(c(1, 2, 3, 5, 7, 10, 20, 30), c(2, 2.3, 2.5, 2.8, 3, 3.2, 3.5, 3.6))

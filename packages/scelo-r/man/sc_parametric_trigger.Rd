@@ -7,19 +7,38 @@
 sc_parametric_trigger(losses, p = 0.9, cap_multiple = 4)
 }
 \arguments{
-\item{losses}{Losses.}
+\item{losses}{The loss history, or the index values the cover is written
+on: one value per event or per year. Missing values are dropped.}
 
-\item{p}{Quantile of the trigger.}
+\item{p}{Quantile, between 0 and 1, at which the cover starts to pay.
+Higher means a rarer, more remote trigger.}
 
-\item{cap_multiple}{Cap as a multiple of the trigger.}
+\item{cap_multiple}{The payout cap as a multiple of the trigger.}
 }
 \value{
-A list: \code{trigger}, \code{cap}, \code{attachment_probability}.
+A list: \code{trigger} (the loss level at which the cover starts to
+pay), \code{cap} (\code{cap_multiple} times the trigger) and
+\code{attachment_probability} (share of the losses at or above the trigger).
 }
 \description{
-The IDE's parametric design: trigger at the p-quantile of the losses,
-payout cap = \code{cap_multiple} times the trigger, and the empirical
-attachment probability.
+Sets the trigger and the payout cap of a parametric cover from a loss
+history, and says how often it would have paid.
+}
+\details{
+A parametric cover pays when a measured quantity passes an agreed level
+(the trigger), not on a loss adjuster's assessment, and it stops paying
+at a cap. This is the design Scelo IDE's climate tools use:
+\itemize{
+\item the trigger is the \code{p}-quantile of \code{losses}: with the default
+\code{p = 0.9}, the level that only the worst 10\\% of the losses reach;
+\item the cap, the most the cover pays, is \code{cap_multiple} times the trigger;
+\item the attachment probability is the share of the losses at or above the
+trigger, that is, how often the cover would have paid on this history.
+}
+
+The quantile is taken from the data without interpolation: the losses are
+sorted in increasing order and the one at position floor(p * n), counting
+from 0, is the trigger (the largest loss when \code{p} is 1).
 }
 \examples{
 sc_parametric_trigger(1:100)

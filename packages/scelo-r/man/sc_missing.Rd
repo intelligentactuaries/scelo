@@ -10,8 +10,14 @@ sc_missing(df)
 \item{df}{A data frame.}
 }
 \value{
-A data frame of \code{missing} and \code{pct}.
+A data frame with one row per column of \code{df}: \code{column} (its
+name), \code{missing} (the count) and \code{pct} (the share of rows, between 0
+and 1), sorted by \code{missing} from most to least.
 }
 \description{
-Missing cells per column, worst first
+Counts the missing cells in each column, worst column first. A cell is
+missing when it is \code{NA} or an empty string.
+}
+\examples{
+head(sc_missing(sc_sample("claims")), 3)
 }

@@ -14,7 +14,7 @@ import hashlib
 import inspect
 import time
 from datetime import datetime, timezone
-from typing import Any, Callable, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Optional, TypeVar, cast
 
 import numpy as np
 import pandas as pd
@@ -22,12 +22,37 @@ import pandas as pd
 from ._plain import plain, plain_frame
 from ._version import __version__
 
+_F = TypeVar("_F", bound=Callable[..., Any])
+
 _TRAIL: List[Dict[str, Any]] = []
 _ENABLED = True
 
 
 def content_hash(obj: Any) -> str:
-    """sha256 of a DataFrame / Series / array / scalar's content (not its identity)."""
+    """Compute a fingerprint of a value's content: its SHA-256 content hash, a 64-character code that changes if any value changes.
+
+    Two objects with the same content give the same hash wherever and
+    whenever they are computed, which is how Scelo shows that a table is
+    the one a calculation produced (the audit trail and ``scelo.hard``
+    both use it). The row index is not part of a frame's content.
+
+    Parameters
+    ----------
+    obj : DataFrame, Series, numpy array, scalar or None
+        The value to hash. A frame is hashed over its column names and
+        cells; a Series or an array over its values; anything else over
+        its printed form.
+
+    Returns
+    -------
+    str
+        The hash as 64 hexadecimal characters.
+
+    Examples
+    --------
+    >>> sc.content_hash(pd.DataFrame({"x": [1, 2]})) == sc.content_hash(pd.DataFrame({"x": [1, 2]}))
+    True
+    """
     h = hashlib.sha256()
     if isinstance(obj, pd.DataFrame):
         h.update(",".join(map(str, obj.columns)).encode())
@@ -70,6 +95,32 @@ def _summarise_arg(v: Any) -> Any:
 
 
 def record(fn: str, args: Dict[str, Any], inputs: Any, output: Any, ms: float, note: str = "") -> Dict[str, Any]:
+    """Add one entry to the audit trail by hand (the tools do this themselves; use it to log a step of your own).
+
+    Parameters
+    ----------
+    fn : str
+        The name of the step, as it should appear in the trail.
+    args : dict
+        The arguments that matter, by name. Frames and arrays are stored
+        as a short summary (type, shape, start of the hash), not in full.
+    inputs : DataFrame, Series, array or None
+        The step's main input, hashed for the ``in`` column; ``None`` when
+        there is none.
+    output : DataFrame, Series, array or None
+        The step's result, hashed for the ``out`` column; ``None`` when
+        there is none.
+    ms : float
+        How long the step took, in milliseconds.
+    note : str, default ""
+        A free-text remark stored with the entry.
+
+    Returns
+    -------
+    dict
+        The entry, with the keys :func:`audit` lists as columns. It is
+        returned even when recording is switched off (and then not kept).
+    """
     entry = {
         "at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "fn": fn,
@@ -98,8 +149,11 @@ def _plain_arg(v: Any) -> Any:
     return v
 
 
-def tool(fn: Callable) -> Callable:
+def tool(fn: _F) -> _F:
     """Decorator: read frame inputs as plain columns, time the call, hash its first DataFrame-like input and its output, log it.
+
+    Typed to return the function it was given, so editors (VS Code, PyCharm,
+    Jupyter) show the tool's own arguments and docstring, not ``Callable``.
 
     Nullable, Arrow-backed and categorical columns reach the tool as the
     numpy columns ``load`` would have made, so no tool meets pd.NA.
@@ -127,11 +181,44 @@ def tool(fn: Callable) -> Callable:
         return out
 
     wrapper.__scelo_tool__ = True  # type: ignore[attr-defined]
-    return wrapper
+    return cast(_F, wrapper)
 
 
 def audit(last: Optional[int] = None) -> pd.DataFrame:
-    """The audit trail as a DataFrame (most recent last). ``last=n`` for the tail."""
+    """Show the audit trail: every Scelo tool called in this session, in order, with what went in and what came out.
+
+    Each tool call adds one row, so the trail is the record of how a
+    result was produced. ``scelo.hard`` copies the latest rows onto the
+    table it stamps and ``scelo.report`` prints them.
+
+    Parameters
+    ----------
+    last : int, optional
+        Return only the most recent ``last`` entries. Default: all.
+
+    Returns
+    -------
+    DataFrame
+        One row per call, oldest first:
+
+        * ``at``: when it ran (UTC, ISO 8601).
+        * ``fn``: the function called.
+        * ``args``: its arguments (frames shown as type, shape and the
+          start of their hash).
+        * ``in``, ``in_shape``: the first 16 characters of the SHA-256
+          content hash of its first frame input, and that input's shape
+          (rows×columns).
+        * ``out``, ``out_shape``: the same for its result.
+        * ``ms``: how long it took, in milliseconds.
+        * ``scelo``: the library version.
+        * ``note``: a remark, when one was recorded.
+
+    Examples
+    --------
+    >>> _ = sc.profile(sc.sample("claims"))
+    >>> sc.audit(last=1)["fn"].tolist()
+    ['profile']
+    """
     rows = _TRAIL[-last:] if last else list(_TRAIL)
     if not rows:
         return pd.DataFrame(columns=["at", "fn", "args", "in", "in_shape", "out", "out_shape", "ms", "scelo", "note"])
@@ -139,12 +226,30 @@ def audit(last: Optional[int] = None) -> pd.DataFrame:
 
 
 def clear_audit() -> None:
-    """Forget the trail (a new session / a new deliverable)."""
+    """Empty the audit trail, so that the next result's trail starts from here (use it at the start of a new piece of work).
+
+    Returns
+    -------
+    None
+    """
     _TRAIL.clear()
 
 
 def enable_audit(on: bool = True) -> None:
-    """Switch recording on/off (it is on by default; off saves a little time in tight loops)."""
+    """Switch the recording of the audit trail on or off.
+
+    Parameters
+    ----------
+    on : bool, default True
+        True records every tool call (the state at import). False stops
+        recording, which saves the time spent hashing inputs and outputs
+        when a tool is called many times in a loop; entries already
+        recorded are kept.
+
+    Returns
+    -------
+    None
+    """
     global _ENABLED
     _ENABLED = bool(on)
 

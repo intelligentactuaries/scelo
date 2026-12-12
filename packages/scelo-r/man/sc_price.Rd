@@ -14,27 +14,50 @@ sc_price(
 )
 }
 \arguments{
-\item{data}{A data frame or a file path.}
+\item{data}{The policies or claims, as a data frame or as a file to load.}
 
-\item{formula}{The frequency formula (a string or a formula).}
+\item{formula}{The frequency model, \code{"count ~ term + term"} (a string or
+a formula): the claim-count column on the left, the rating factors on
+the right, \code{C(name)} for a categorical (see \code{\link[=sc_glm]{sc_glm()}}).}
 
-\item{family}{Frequency family.}
+\item{family}{Distribution of the frequency model. Relativities need a
+log link, so it must be a family whose own link is log: \code{"poisson"}
+(claim counts, the usual choice), \code{"gamma"}, \code{"tweedie"} or
+\code{"inverse_gaussian"}. \code{"gaussian"} and \code{"binomial"} raise an error
+here; fit those with \code{\link[=sc_glm]{sc_glm()}} directly.}
 
-\item{offset}{Exposure column entering as \code{log(offset)}.}
+\item{offset}{Column holding the exposure of each row; it enters the
+frequency model as \code{log(offset)}.}
 
-\item{severity}{Claim-amount column for the Gamma severity model (\code{NULL}: frequency only).}
+\item{severity}{Column holding the claim amount. Given, a gamma severity
+model is fitted and the result gains \code{severity} and \code{pure_premium}
+columns. \code{NULL}: frequency only.}
 
-\item{by}{Grouping column(s) for the frequency-severity summary in \code{attr(, "summary")}.}
+\item{by}{Column or columns for the frequency x severity summary kept in
+the \code{summary} attribute (see \code{\link[=sc_freq_sev]{sc_freq_sev()}}). The summary is made when
+\code{by} or \code{severity} is given.}
 }
 \value{
-A \code{scelo_table} of \code{factor}, \code{level}, \code{frequency} (and \code{severity},
-\code{pure_premium}) with attributes \code{frequency}, \code{severity} (the models) and \code{summary}.
+A \code{scelo_table} with one row per level of each rating factor
+(base levels marked \code{(base)}, numeric terms as \verb{per unit}): \code{factor},
+\code{level}, \code{frequency} (the frequency relativity) and, with \code{severity},
+\code{severity} (its relativity) and \code{pure_premium} (their product). The
+basis gives the base rates. The attributes \code{frequency} and \code{severity}
+hold the fitted models (\code{scelo_glm}; the second is \code{NULL} without
+\code{severity}) and \code{summary} the frequency x severity table or \code{NULL}.
 }
 \description{
-\code{sc_price(df, "claims ~ C(region) + age", offset = "exposure", severity = "paid")}
-fits Poisson frequency and Gamma severity on the same right-hand side and
-multiplies the relativities into a pure-premium table, with the models
-as attributes.
+Prices a book in one call: fits a claim-frequency model, optionally a
+claim-severity model, and returns the rating relativities.
+}
+\details{
+The frequency model is a generalised linear model (GLM) fitted with
+\code{\link[=sc_glm]{sc_glm()}} on the formula given. When \code{severity} names a claim-amount
+column, a gamma GLM is fitted for the amount on the same rating factors,
+using the rows with a positive amount, and the two sets of relativities
+are multiplied into a pure-premium relativity per level. Rates multiply:
+rate = base rate times one relativity per factor. For example
+\code{sc_price(df, "claims ~ C(region) + age", offset = "exposure", severity = "paid")}.
 }
 \examples{
 claims <- sc_sample("claims")

@@ -15,22 +15,57 @@ sc_model_points(
 )
 }
 \arguments{
-\item{df}{A policy file.}
+\item{df}{The policy file, one row per policy.}
 
-\item{age, sex, term, sum_assured, premium_col}{Column names, inferred when
-\code{NULL} (sex, term, sum assured and premium are optional).}
+\item{age}{Name of the column of age at entry. Left \code{NULL}, it is found
+by name: \code{age}, \code{age_at_entry}, \code{issue_age} and similar. Rows without an
+age are left out.}
 
-\item{band}{Width of the age bands in years.}
+\item{sex}{Name of the sex column (found by name: \code{sex}, \code{gender}).
+Values are cut to their first letter in capitals (\code{M}, \code{F}); a blank
+becomes \verb{?}. Without a sex column all policies are grouped under \code{all}.}
+
+\item{term}{Name of the column of policy term in years (found by name:
+\code{policy_term}, \code{term}, \code{term_years}). Without one, the grouping is by
+age band and sex only.}
+
+\item{sum_assured}{Name of the sum assured column (found by name:
+\code{sum_assured}, \code{sa}, \code{face_amount}, \code{benefit}, \code{sum_insured}). Without
+one it is 0.}
+
+\item{premium_col}{Name of the column of premium per policy (found by
+name: \code{premium_pp}, \code{premium}, \code{annual_premium}, \code{monthly_premium},
+\code{prem}). Without one the mean is 0.}
+
+\item{band}{The width of the age bands in years.}
 }
 \value{
-A \code{scelo_table} with \code{model_point_id}, \code{age_band},
-\code{age_at_entry}, \code{sex}, \code{policy_term}, \code{policy_count}, \code{sum_assured},
-\code{premium_pp}.
+A \code{scelo_table}, one row per group, with the columns
+\itemize{
+\item \code{model_point_id}: \code{MP0001}, \code{MP0002} and so on;
+\item \code{age_band}: for example \verb{30–34};
+\item \code{age_at_entry}: the mean age of the group, rounded to a whole year;
+\item \code{sex} and \code{policy_term}: the values grouped on;
+\item \code{policy_count}: the number of policies in the group;
+\item \code{sum_assured}: the mean sum assured per policy (\code{policy_count} ×
+\code{sum_assured} is the group's total);
+\item \code{premium_pp}: the mean premium per policy.
+}
+
+The table goes straight into \code{\link[=sc_basicterm]{sc_basicterm()}}, \code{\link[=sc_csm]{sc_csm()}} and
+\code{\link[=sc_scr_life]{sc_scr_life()}}, which multiply each row by its \code{policy_count}. (Before
+0.1.3 \code{sum_assured} held the group's total, so a projection of the
+grouped table counted it \code{policy_count} times.)
+
+Grouping loses the differences inside a band: compare a liability figure
+on the grouped and the ungrouped file before relying on it.
 }
 \description{
-Age band x sex x term: count, total sum assured, mean premium, mean age.
-The output matches lifelib's basic_term model-point table, so it feeds
-\code{\link[=sc_basicterm]{sc_basicterm()}} / \code{\link[=sc_lifelib_run]{sc_lifelib_run()}} directly.
+Groups a policy-by-policy file into model points: one row for each age
+band, sex and policy term, standing for all the policies in it. Model
+points let a projection run on a few hundred rows instead of on every
+policy. The columns have the names of lifelib's basic_term model-point
+table.
 }
 \examples{
 sc_model_points(sc_sample("lifelib-mp"))

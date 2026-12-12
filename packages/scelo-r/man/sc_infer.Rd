@@ -9,18 +9,73 @@ sc_infer(df, role, explicit = NULL, required = TRUE, exclude = character())
 \arguments{
 \item{df}{A data frame.}
 
-\item{role}{A name in \link{SC_COLUMN_ALIASES}.}
+\item{role}{What the column is for. One of the names of
+\link{SC_COLUMN_ALIASES}:
+\itemize{
+\item \code{"age"}: age (\code{age}, \code{age_at_entry}, \code{x}, ...).
+\item \code{"qx"}: mortality rate, the probability of death within a year
+(\code{qx}, \code{mortality_rate}, ...).
+\item \code{"mx"}: central death rate or force of mortality (\code{mx}, \code{hazard},
+\code{mu}, ...).
+\item \code{"lx"}: number of survivors in a life table (\code{lx}, \code{lives}, ...).
+\item \code{"deaths"}: actual deaths or event counts (\code{deaths}, \code{dx}, \code{died},
+...).
+\item \code{"exposure"}: exposed to risk (\code{exposure}, \code{etr}, \code{person_years},
+...).
+\item \code{"expected"}: expected deaths or claims (\code{expected}, ...).
+\item \code{"actual"}: actual counts in an actual-versus-expected comparison
+(\code{actual}, \code{observed}, ...).
+\item \code{"origin"}: origin period of a claims triangle (\code{origin_year},
+\code{accident_year}, \code{ay}, \code{uw_year}, ...).
+\item \code{"development"}: development period (\code{dev}, \code{dev_period}, \code{lag},
+...).
+\item \code{"payment"}: calendar or payment year (\code{payment_year},
+\code{calendar_year}, \code{cy}, ...).
+\item \code{"value"}: claim amount (\code{paid}, \code{incurred}, \code{amount}, \code{loss}, ...).
+\item \code{"premium"}: premium (\code{premium}, \code{premium_pp}, \code{earned_premium},
+\code{gwp}, ...).
+\item \code{"count"}: number of policies or claims (\code{count}, \code{policy_count},
+\code{claim_count}, ...).
+\item \code{"tenor"}: term to maturity of a rate (\code{tenor}, \code{maturity}, \code{term},
+...).
+\item \code{"rate"}: interest rate (\code{rate}, \code{zero_rate}, \code{spot}, \code{yield}, ...).
+\item \code{"sex"}: sex (\code{sex}, \code{gender}, ...).
+\item \code{"policy_term"}: policy term in years (\code{policy_term}, ...).
+\item \code{"sum_assured"}: sum assured (\code{sum_assured}, \code{sa}, \code{face_amount},
+...).
+\item \code{"year"}: calendar year (\code{year}, \code{calendar_year}, ...).
+\item \code{"date"}: a date (\code{date}, \code{valuation_date}, ...).
+\item \code{"duration"}: time to event in a survival study (\code{duration}, \code{time},
+\code{tenure}, ...).
+\item \code{"event"}: event indicator in a survival study (\code{event}, \code{status},
+\code{lapsed}, ...).
+\item \code{"group"}: grouping variable (\code{group}, \code{segment}, \code{class}, ...).
+}}
 
-\item{explicit}{A column name, or \code{NULL} to infer.}
+\item{explicit}{A column name given by the caller. When present it is
+checked to be a column of \code{df} and returned; nothing is inferred.
+\code{NULL} (the default) infers the column.}
 
-\item{required}{Error (\code{TRUE}) or return \code{NULL} when nothing matches.}
+\item{required}{What to do when no column matches: \code{TRUE} (the default)
+stops with an error naming the role, the spellings tried and the
+columns available; \code{FALSE} returns \code{NULL}.}
 
-\item{exclude}{Columns not to pick (already used for another role).}
+\item{exclude}{Columns that must not be chosen, usually those already
+taken for another role, so one column is not used twice.}
 }
 \value{
-A column name (or \code{NULL}).
+The column name; \code{NULL} only when nothing matches and \code{required}
+is \code{FALSE}.
 }
 \description{
-\code{sc_infer(df, "origin")} returns the origin column of \code{df} by alias;
-\code{explicit} wins when given and is validated.
+Works out which column of a data frame plays a given role (the age, the
+origin year, the claim amount, and so on), from its name. This is what
+lets \code{sc_triangle(df)} and the other tools run without column arguments.
+A column name you pass explicitly always wins; otherwise the frame's
+columns are matched against the spellings Scelo knows for the role
+(\code{SC_COLUMN_ALIASES[[role]]}), ignoring letter case, spaces and
+punctuation.
+}
+\examples{
+sc_infer(data.frame(`Accident Year` = 2020, Paid = 1, check.names = FALSE), "origin")
 }

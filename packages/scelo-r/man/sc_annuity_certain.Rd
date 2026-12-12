@@ -12,20 +12,32 @@ sc_accumulation(n, i, due = FALSE)
 \arguments{
 \item{n}{Term in years (may be a vector).}
 
-\item{i}{Effective annual rate.}
+\item{i}{Effective annual interest rate as a decimal. At \code{i = 0} the
+result is the plain sum of the payments.}
 
-\item{due}{Annuity-due (\code{TRUE}) or immediate.}
+\item{due}{\code{FALSE} (the default): payments at the end of each period
+(immediate annuity). \code{TRUE}: payments at the start of each period
+(annuity-due).}
 
-\item{m}{Payments per year.}
+\item{m}{Payments per year, each of 1/m (12 = monthly). Not used when
+\code{increasing = TRUE}, which is always yearly.}
 
-\item{increasing}{Arithmetically increasing annuity.}
+\item{increasing}{\code{TRUE} for the increasing annuity paying 1, 2, ..., n.}
 }
 \value{
-A number (or vector, one per \code{n}).
+The annuity (or accumulation) factor, one per \code{n}: multiply by the
+yearly amount for a value.
 }
 \description{
-\code{sc_annuity_certain()} gives a^(m)_n (immediate) or ä_n (\code{due});
-\code{increasing} gives (Ia)_n / (Iä)_n. \code{sc_accumulation()} gives s_n or s̈_n.
+\code{sc_annuity_certain()} computes the present value of an annuity-certain:
+1 a year for \code{n} years, paid whether or not anyone survives. Level
+annuity: a^(m)_n = (1 − v^n) / i^(m) when paid in arrears (an immediate
+annuity) and ä^(m)_n = (1 − v^n) / d^(m) when paid in advance (an
+annuity-due), where v = 1 / (1 + i). With \code{increasing = TRUE} the payments
+are 1, 2, ..., n, one a year: (Ia)_n or (Iä)_n. \code{sc_accumulation()}
+computes the accumulated value at time \code{n} of 1 paid every year for \code{n}
+years, s_n (in arrears) or s̈_n (in advance): the annuity-certain carried
+forward with interest, s_n = a_n · (1 + i)^n.
 }
 \examples{
 sc_annuity_certain(10, 0.05)

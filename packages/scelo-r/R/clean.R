@@ -21,14 +21,31 @@
 
 # ── constants (verbatim from cleaning.ts) ───────────────────────────────────
 
-#' Token sets and op lists behind the cleaning rules
+#' Word lists and step names behind the cleaning rules
 #'
-#' `SC_MISSING_TOKENS`: cell values (lower-cased, trimmed) that mean
-#' "missing"; `SC_TRUE_TOKENS` / `SC_FALSE_TOKENS`: boolean spellings;
-#' `SC_NUMERIC_SENTINELS`: legacy numeric placeholders; `SC_SAFE_OPS`: the
-#' nine ops [sc_clean()] runs by default; `SC_ALL_OPS`: every op, in the
-#' IDE's order.
-#' @format Character / numeric vectors.
+#' @description
+#' The fixed lists the cleaning functions work from.
+#'
+#' * `SC_MISSING_TOKENS`: the text markers read as "no value" (`na`, `n/a`,
+#'   `null`, `none`, `unknown`, `-`, `?`, `tbd`, spreadsheet errors such as
+#'   `#n/a`, and so on). A cell is compared in lower case with the spaces
+#'   around it removed. Used by [sc_missing_tokens()].
+#' * `SC_TRUE_TOKENS`, `SC_FALSE_TOKENS`: the spellings read as `TRUE` and as
+#'   `FALSE` by [sc_booleans()]. `"x"` is both a false spelling and a missing
+#'   marker; it is read as missing.
+#' * `SC_NUMERIC_SENTINELS`: the placeholder numbers that old systems store for
+#'   "unknown" (-999, 9999 and the like). [sc_sentinels()] empties one only
+#'   when it also recurs and lies far outside the column's real values.
+#' * `SC_SAFE_OPS`: the nine steps [sc_clean()] runs by default. They repair
+#'   and type values without losing information.
+#' * `SC_ALL_OPS`: every step name [sc_clean()] accepts: the safe ones, then
+#'   the nine that change or remove data.
+#' @format Character vectors, except `SC_NUMERIC_SENTINELS`, which is numeric.
+#' @examples
+#' SC_SAFE_OPS
+#' head(SC_MISSING_TOKENS)
+#' @name scelo_cleaning_lists
+#' @aliases SC_MISSING_TOKENS
 #' @export
 SC_MISSING_TOKENS <- c(
   "na", "n/a", "n.a.", "n/a.", "nan", "null", "nil", "none", "missing", "unknown", "undefined", "void",
@@ -39,15 +56,15 @@ SC_MISSING_TOKENS <- c(
   "tbd", "tbc", "pending", "blank", "empty"
 )
 
-#' @rdname SC_MISSING_TOKENS
+#' @rdname scelo_cleaning_lists
 #' @export
 SC_TRUE_TOKENS <- c("true", "yes", "y", "t", "on", "ok", "\u2713", "\u2714")
 
-#' @rdname SC_MISSING_TOKENS
+#' @rdname scelo_cleaning_lists
 #' @export
 SC_FALSE_TOKENS <- c("false", "no", "n", "f", "off", "\u2717", "\u2718", "x")
 
-#' @rdname SC_MISSING_TOKENS
+#' @rdname scelo_cleaning_lists
 #' @export
 SC_NUMERIC_SENTINELS <- c(
   -1, -9, -99, -999, -9999, -99999, -999999, -888, -8888, 9, 99, 999, 9999, 99999, 999999,
@@ -97,7 +114,7 @@ SC_NUMERIC_SENTINELS <- c(
 
 .SC_AUTO_CLEAN_MAX_PASSES <- 8L
 
-#' @rdname SC_MISSING_TOKENS
+#' @rdname scelo_cleaning_lists
 #' @export
 SC_SAFE_OPS <- c(
   "fix-encoding", "trim", "collapse-whitespace", "missing-tokens", "standardise-booleans", "parse-dates",
@@ -108,9 +125,19 @@ SC_SAFE_OPS <- c(
   "drop-constant-cols", "rename-snake-case", "cap-outliers", "impute-missing"
 )
 
-#' @rdname SC_MISSING_TOKENS
+#' @rdname scelo_cleaning_lists
 #' @export
 SC_ALL_OPS <- c(SC_SAFE_OPS, .SC_UNSAFE_OPS)
+
+# Ops that act on whole rows or on the table's shape: they cannot be limited to a column.
+.SC_FRAME_OPS <- c("drop-duplicates", "drop-empty-cols", "drop-constant-cols", "rename-snake-case")
+# The order column ops run in, whatever order they were asked for (the IDE's).
+.SC_COLUMN_OP_ORDER <- c(
+  "fix-encoding", "trim", "collapse-whitespace", "missing-tokens", "recode-value", "standardise-booleans", "parse-dates",
+  "parse-numeric", "coerce-numeric", "replace-numeric-sentinels", "null-future-years", "lowercase-categoricals",
+  "cap-outliers", "impute-missing"
+)
+.SC_IMPUTE_STRATEGIES <- c("auto", "median", "mean", "mode")
 
 .SC_OP_ALIASES <- c(
   whitespace = "trim", strip = "trim", "trim-whitespace" = "trim",
@@ -199,14 +226,21 @@ SC_ALL_OPS <- c(SC_SAFE_OPS, .SC_UNSAFE_OPS)
   s
 }
 
-#' snake_case a header
+#' Turn names into snake_case
 #'
-#' `"Customer Name"` becomes `customer_name`, `camelCaseHeader` becomes
-#' `camel_case_header`; `NA` when the result is empty or unchanged.
-#' @param name Character vector of names.
-#' @return A character vector, `NA` where nothing changes.
+#' Converts each name to lower-case words joined by underscores: `"Customer
+#' Name"` becomes `customer_name`. Quote marks are removed; a capital that
+#' follows a lower-case letter or a digit starts a new word (`premiumZAR`
+#' becomes `premium_zar`); spaces, hyphens, dots, slashes and brackets become
+#' one underscore; underscores at either end are dropped; the result is
+#' lower-cased. Other punctuation (`%`, `#`, `&`) is kept. This is the rule
+#' behind [sc_snake_names()] and the `"rename-snake-case"` step of
+#' [sc_clean()].
+#' @param name Character vector of names, typically column headers.
+#' @return A character vector of the same length: the snake_case name, or `NA`
+#'   where the name is already in that form or nothing is left of it.
 #' @examples
-#' sc_snake_case(c("Customer Name", "camelCaseHeader", "already_snake"))
+#' sc_snake_case(c("Customer Name", "premiumZAR", "already_snake"))
 #' @export
 sc_snake_case <- function(name) {
   name <- as.character(name)
@@ -219,18 +253,23 @@ sc_snake_case <- function(name) {
   s
 }
 
-#' Flexible number parse
+#' Read cells as numbers, however they were typed
 #'
-#' `"R 1,234.50"`, `"(1,200)"` (accounting negative), `"85%"` (value kept
-#' as displayed), `"1 200 ZAR"`, `"$-3"`, a Unicode minus: the cell as a
-#' number, `NA` when it is not one.
-#'
-#' Order: Unicode dashes become ASCII; accounting parentheses negate; a
-#' trailing % is stripped; currency symbols, a trailing 3-4-letter code and
-#' a leading 1-3-letter code ("R 1,234.50") are removed; thousand separators
-#' (comma, underscore, space, NBSP) are removed; then a strict float.
-#' @param x A vector (numbers pass through; logicals give `NA`).
-#' @return A numeric vector.
+#' Reads each cell as a number: `"R 1,234.50"`, `"(1,200)"`, `"85%"`, `"1 200
+#' ZAR"`. The text is read in this order: a typographic minus or dash becomes a
+#' plain minus; brackets around the whole value make it negative (the
+#' accounting style); a percent sign at the end is dropped and the figure kept
+#' as shown (`"85%"` gives 85, not 0.85); currency symbols, a currency code of
+#' 3 or 4 letters at the end and a code of 1 to 3 letters at the start (`R`,
+#' `ZAR`) are removed; commas, underscores and spaces (ordinary or
+#' non-breaking) are removed as thousands separators; what is left must be a
+#' plain number. A comma is always a thousands separator, never a decimal
+#' point: `"1,5"` gives 15. This is the rule behind [sc_parse_numbers()] and
+#' the `"parse-numeric"` step of [sc_clean()].
+#' @param x A vector of cells. Text (character or factor) is parsed as above.
+#'   Numbers pass through. Logical values and dates give `NA`.
+#' @return A numeric vector of the same length, `NA` where the cell is not a
+#'   number.
 #' @examples
 #' sc_parse_number(c("R 1,234.50", "(1,200)", "85%", "1 200 ZAR", "abc"))
 #' @export
@@ -350,19 +389,37 @@ sc_parse_number <- function(x) {
   list(y = y, m = mo, d = d)
 }
 
-#' Parse date cells the way the IDE does
+#' Read cells as dates, in any common layout
 #'
-#' ISO (`2024-01-05`, with an optional time and zone), `y/m/d`, `d/m/y` or
-#' `m/d/y` with the "> 12" rule, `Jan 5, 2024`, `5 Jan 2024`; two-digit
-#' years expand to 1970-2069; years outside 1700-2200 and impossible dates
-#' are `NA`. Ambiguous numeric forms follow `day_first` (default month-first,
-#' as the IDE). ISO timestamps keep their time; a zone offset is honoured
-#' (converted to UTC).
-#' @param x A character vector (a `Date` / `POSIXct` passes through).
-#' @param day_first Read `05/06/2024` as 5 June (`TRUE`) or 6 May (`FALSE`).
-#' @return A `POSIXct` vector in UTC, `NA` where the cell is not a date.
+#' @description
+#' Reads each cell as a date. The layouts understood are:
+#'
+#' * year first: `2024-01-05` or `2024/01/05`, and the ISO 8601 timestamp
+#'   `2024-01-05T10:30:00` (a space may replace the `T`; seconds, fractions of
+#'   a second and a time zone are optional);
+#' * numbers with `/`, `-` or `.` between them: `05/01/2024`, `5-1-24`. When
+#'   one of the first two numbers is above 12 it must be the day. When both are
+#'   12 or less the text is ambiguous and `day_first` decides;
+#' * a month name in English, short or in full: `Jan 5, 2024` or `5 January
+#'   2024`.
+#'
+#' A two-digit year is read as 2000 to 2069 for 00 to 69 and as 1970 to 1999
+#' for 70 to 99. Years outside 1700 to 2200 and dates that do not exist (30
+#' February) give `NA`. A timestamp keeps its time of day; one with a time zone
+#' is converted to Coordinated Universal Time (UTC). This is the rule behind
+#' [sc_parse_dates()] and the `"parse-dates"` step of [sc_clean()].
+#' @param x A vector of cells. Text of 6 to 35 characters is parsed as above. A
+#'   `POSIXct` vector is returned as it is and a `Date` vector is converted.
+#'   Anything else (numbers, logicals) gives `NA`.
+#' @param day_first How to read a date whose first two numbers are both 12 or
+#'   less: `TRUE` reads `03/04/2024` as 3 April, `FALSE` (the default) as 4
+#'   March.
+#' @return A `POSIXct` vector in UTC of the same length, at midnight unless the
+#'   text carried a time; `NA` where the cell is not a date.
 #' @examples
-#' sc_parse_date(c("2024-01-05", "13/02/2024", "Jan 5, 2024", "5 Jan 24", "13/13/2024"))
+#' sc_parse_date(c("31/01/2024", "Jan 5, 2024", "5 Jan 24", "not a date"))
+#' sc_parse_date("03/04/2024")
+#' sc_parse_date("03/04/2024", day_first = TRUE)
 #' @export
 sc_parse_date <- function(x, day_first = FALSE) {
   if (inherits(x, "POSIXct")) return(x)
@@ -426,14 +483,22 @@ sc_parse_date <- function(x, day_first = FALSE) {
   c(sum(cnt[ok & a > 12 & b <= 12]), sum(cnt[ok & b > 12 & a <= 12]))
 }
 
-#' Does a column read day-first?
+#' Does a column of dates put the day first?
 #'
-#' `TRUE` when the unambiguous numeric cells (`a/b/y` with a > 12 or b > 12)
-#' say the day comes first; ties give month-first.
-#' @param values Character vector of date cells.
-#' @return A logical scalar.
+#' Decides whether a set of dates written as numbers puts the day before the
+#' month (`31/01/2024`) or after it (`01/31/2024`). Only dates written as three
+#' numbers are looked at, and only those that can be read one way: a first
+#' number above 12 is a vote for day first, a second number above 12 a vote for
+#' month first. [sc_parse_dates()] makes this decision once per column when
+#' `day_first` is left `NULL`.
+#' @param values Character vector holding the date cells of one column. Cells
+#'   in other layouts are ignored.
+#' @return `TRUE` when more cells vote for day first than for month first.
+#'   `FALSE` on a tie or when no cell can decide (month first is the default,
+#'   as in [sc_parse_date()]).
 #' @examples
-#' sc_infer_day_first(c("13/01/2024", "14/01/2024", "05/06/2024"))
+#' sc_infer_day_first(c("13/01/2024", "05/06/2024"))
+#' sc_infer_day_first("05/06/2024")
 #' @export
 sc_infer_day_first <- function(values) {
   v <- .sc_day_first_votes(values)
@@ -580,63 +645,25 @@ sc_infer_day_first <- function(values) {
 
 # ── individual ops (each returns a new frame) ─────────────────────────────
 
-#' Individual cleaning ops
+#' Repair garbled text and remove invisible characters
 #'
-#' Each op is one row of the cleaning banner, as a function from a data
-#' frame to a data frame. `sc_fix_encoding()` repairs UTF-8 / Latin-1
-#' mojibake ("Ã©" becomes "é"), NBSP to space, and drops BOM,
-#' zero-width and soft-hyphen characters; `sc_trim()` strips leading /
-#' trailing whitespace; `sc_collapse_ws()` collapses runs of internal
-#' whitespace to one space; `sc_missing_tokens()` nulls the missing markers
-#' ("N/A", "?", "-", "TBD", "#N/A", "null", ... case-insensitive, trimmed);
-#' `sc_parse_numbers()` turns money / percent / thousands-separated strings
-#' into numbers (columns default to those at least 80 % parseable);
-#' `sc_parse_dates()` parses mixed-format date strings into `Date` (day-first
-#' inferred per column from the unambiguous cells; time of day is dropped,
-#' see [sc_parse_date()] to keep it); `sc_booleans()` standardises yes / no /
-#' Y / N / true / false / on / off into a logical column; `sc_sentinels()`
-#' nulls legacy numeric sentinels (-999, 9999, -1 ...) when they sit at
-#' least 5 IQR outside the column's body and recur at least 3 times;
-#' `sc_coerce_numeric()` turns number-typed columns with string residue
-#' numeric, keeping the numeric prefix ("6+" becomes 6) and nulling the
-#' digit-free rest; `sc_recode()` replaces one exact value in one column;
-#' `sc_future_years()` nulls integer years after `max_year` in year-named
-#' numeric columns; `sc_impute()` fills missing cells (numeric: median,
-#' categorical: mode) with a `was_missing_<col>` indicator inserted right
-#' after the column; `sc_cap_outliers()` winsorises numeric columns to the
-#' Tukey fences; `sc_dedupe()` drops exact duplicate rows; `sc_drop_empty()`
-#' drops columns more than `threshold` missing; `sc_drop_constant()` drops
-#' single-valued columns; `sc_lowercase()` lower-cases string columns whose
-#' top values differ only by case; `sc_snake_names()` snake_cases the headers
-#' (abandoned entirely on any collision).
-#'
-#' `sc_impute()` follows the IDE's refusal rules in `auto` mode: nothing
-#' missing, fewer than 4 known values, over 95 % missing, a date column, an
-#' identifier-like column (unique > max(20, 2 % of present)) or no value
-#' common enough to be a mode (< 2 %) are skipped rather than invented.
-#' `sc_cap_outliers()` skips year columns (a calendar fact, not a
-#' distribution), identifier-like columns (all distinct and id-named) and
-#' columns with no spread when no columns are named. Strictly numeric
-#' strings are numbers to Scelo and are never treated as text by these ops.
-#'
-#' @param df A data frame.
-#' @param columns Columns to touch; `NULL` picks them by the op's rule.
-#' @param tokens Missing markers to null (default [SC_MISSING_TOKENS]).
-#' @param day_first Day-first reading for ambiguous dates; `NULL` infers it per column.
-#' @param values Sentinel values to null; `NULL` applies the IDE's rule.
-#' @param column One column name.
-#' @param from,to The exact value to replace and its replacement.
-#' @param max_year Years after this are nulled (default: this year).
-#' @param strategy `auto` / `median` / `mean` / `mode` / `value`.
-#' @param indicator Add the `was_missing_<col>` indicator column.
-#' @param value The fill for `strategy = "value"`.
-#' @param k Tukey fence multiplier (1.5).
-#' @param threshold Drop columns with more than this share missing.
-#' @return A data frame (never a `scelo_table`; [sc_clean()] wraps the plan).
+#' Repairs text that was saved in one character encoding and read in another.
+#' Three repairs are made to the text cells: garbled accents and punctuation
+#' are restored (`"CafÃ©"` becomes `"Café"`; these come from UTF-8 text read as
+#' Latin-1); a non-breaking space becomes an ordinary space; and characters
+#' that take no room on screen (the byte-order mark, zero-width spaces and
+#' joiners, the soft hyphen) are deleted. In [sc_clean()] this is the
+#' `"fix-encoding"` step.
+#' @param df A data frame. It is not changed.
+#' @param columns Character vector naming the columns to work on. Left `NULL`:
+#'   every column. Only text cells are touched, so number, date and logical
+#'   columns pass through unchanged whether they are named or not.
+#' @return A new data frame (a plain one, not a `scelo_table`: use [sc_clean()]
+#'   for a record of what changed) with the text repaired. Rows, columns and
+#'   their order are as in `df`; a factor column that was worked on comes back
+#'   as character.
 #' @examples
-#' d <- sc_sample("dirty")
-#' head(sc_parse_numbers(d)$premium_zar)
-#' sc_snake_names(d)[1:2, ]
+#' sc_fix_encoding(data.frame(city = c("Caf\u00C3\u00A9", "Paarl")))
 #' @export
 sc_fix_encoding <- function(df, columns = NULL) {
   out <- df
@@ -644,7 +671,23 @@ sc_fix_encoding <- function(df, columns = NULL) {
   out
 }
 
-#' @rdname sc_fix_encoding
+#' Remove spaces at the start and end of text
+#'
+#' Removes the spaces (and tabs and line breaks) at the start and end of every
+#' text cell. Spaces inside the text are left alone: see [sc_collapse_ws()] for
+#' those. In [sc_clean()] this is the `"trim"` step. Text that is strictly a
+#' number (`"12"`, `"3.5"`) counts as a number here, as it does when Scelo
+#' loads a file, and is left as it is.
+#' @param df A data frame. It is not changed.
+#' @param columns Character vector naming the columns to work on. Left `NULL`:
+#'   every column. Only text cells are touched, so number, date and logical
+#'   columns pass through unchanged whether they are named or not.
+#' @return A new data frame (a plain one, not a `scelo_table`: use [sc_clean()]
+#'   for a record of what changed) with the text trimmed. Rows, columns and
+#'   their order are as in `df`; a factor column that was worked on comes back
+#'   as character.
+#' @examples
+#' sc_trim(data.frame(name = c("  Ann ", "Bob")))$name
 #' @export
 sc_trim <- function(df, columns = NULL) {
   out <- df
@@ -652,7 +695,22 @@ sc_trim <- function(df, columns = NULL) {
   out
 }
 
-#' @rdname sc_fix_encoding
+#' Collapse runs of spaces inside text
+#'
+#' Turns every run of two or more spaces (or tabs or line breaks) in a text
+#' cell into one space. A run at the start or end of a cell is also reduced to
+#' one space, not removed: use [sc_trim()] for the ends. In [sc_clean()] this
+#' is the `"collapse-whitespace"` step.
+#' @param df A data frame. It is not changed.
+#' @param columns Character vector naming the columns to work on. Left `NULL`:
+#'   every column. Only text cells are touched, so number, date and logical
+#'   columns pass through unchanged whether they are named or not.
+#' @return A new data frame (a plain one, not a `scelo_table`: use [sc_clean()]
+#'   for a record of what changed) with the runs of spaces collapsed. Rows,
+#'   columns and their order are as in `df`; a factor column that was worked on
+#'   comes back as character.
+#' @examples
+#' sc_collapse_ws(data.frame(name = c("Ann   Lee", "Bob")))$name
 #' @export
 sc_collapse_ws <- function(df, columns = NULL) {
   out <- df
@@ -660,7 +718,27 @@ sc_collapse_ws <- function(df, columns = NULL) {
   out
 }
 
-#' @rdname sc_fix_encoding
+#' Empty the cells that only say the value is missing
+#'
+#' Empties the text cells that hold a marker such as `"N/A"`, `"?"`, `"-"`,
+#' `"TBD"` or `"null"`. A cell is compared after removing the spaces around it
+#' and ignoring capitals, so `" n/a "` and `"N/A"` are the same marker. A cell
+#' that matches becomes `NA`; every other cell is left as it is. In
+#' [sc_clean()] this is the `"missing-tokens"` step.
+#' @param df A data frame. It is not changed.
+#' @param columns Character vector naming the columns to work on. Left `NULL`:
+#'   every column. Only text cells are touched, so number, date and logical
+#'   columns pass through unchanged whether they are named or not.
+#' @param tokens Character vector of the markers to empty, in any case. Left
+#'   `NULL`: the built-in list [SC_MISSING_TOKENS] (about 40 markers). A vector
+#'   given here replaces the built-in list; it is not added to it.
+#' @return A new data frame (a plain one, not a `scelo_table`: use [sc_clean()]
+#'   for a record of what changed) with the markers replaced by `NA`. Rows,
+#'   columns and their order are as in `df`.
+#' @examples
+#' df <- data.frame(email = c("a@x.za", "N/A", "?", "tbd"))
+#' sc_missing_tokens(df)$email
+#' sc_missing_tokens(df, tokens = "?")$email
 #' @export
 sc_missing_tokens <- function(df, columns = NULL, tokens = NULL) {
   toks <- if (is.null(tokens)) SC_MISSING_TOKENS else tolower(tokens)
@@ -671,7 +749,28 @@ sc_missing_tokens <- function(df, columns = NULL, tokens = NULL) {
 
 .sc_numeric_share <- function(info) .sc_share(info, function(st) !is.na(sc_parse_number(st)))
 
-#' @rdname sc_fix_encoding
+#' Turn numbers typed as text into number columns
+#'
+#' Converts columns of numbers typed as text (`"R 1,200.50"`, `"12%"`,
+#' `"(300)"`) into numeric columns. Each text cell is read by
+#' [sc_parse_number()]: currency symbols and codes, thousands separators and a
+#' percent sign are removed, and brackets mean a negative amount. A percentage
+#' keeps the figure shown (`"12%"` gives 12). A cell that is not a number
+#' becomes `NA`. In [sc_clean()] this is the `"parse-numeric"` step.
+#' @param df A data frame. It is not changed.
+#' @param columns Character vector naming the columns to convert. Left `NULL`:
+#'   the text columns in which at least 80 % of the filled text cells read as
+#'   numbers. Cells that are empty, hold a missing marker such as `"N/A"`, or
+#'   are already plain numbers (`"12"`) are not counted, and a column needs at
+#'   least 4 cells that are. A column named here is converted whatever it
+#'   holds, so text that is not a number is lost.
+#' @return A new data frame (a plain one, not a `scelo_table`: use [sc_clean()]
+#'   for a record of what changed) in which the chosen columns are numeric. All
+#'   other columns, and the rows, are as in `df`.
+#' @examples
+#' d <- sc_sample("dirty")
+#' d$premium_zar[c(3, 8)]
+#' sc_parse_numbers(d)$premium_zar[c(3, 8)]
 #' @export
 sc_parse_numbers <- function(df, columns = NULL) {
   out <- df
@@ -680,7 +779,33 @@ sc_parse_numbers <- function(df, columns = NULL) {
   out
 }
 
-#' @rdname sc_fix_encoding
+#' Turn dates typed as text into date columns
+#'
+#' Converts columns of dates typed as text, in mixed layouts, into `Date`
+#' columns. Each text cell is read by [sc_parse_date()], which understands
+#' `2024-01-25`, `17/03/2025`, `29-01-2025`, `Feb 25, 2024`, `25 Feb 2024` and
+#' timestamps. A cell that is not a date becomes `NA`. The time of day of a
+#' timestamp is dropped (the date kept is the one in Coordinated Universal
+#' Time, UTC); call [sc_parse_date()] on the column to keep the time. In
+#' [sc_clean()] this is the `"parse-dates"` step.
+#' @param df A data frame. It is not changed.
+#' @param columns Character vector naming the columns to convert. Left `NULL`:
+#'   the text columns in which at least 80 % of the filled text cells look like
+#'   dates (cells that are empty or hold a missing marker are not counted, and
+#'   a column needs at least 4 such cells), leaving out columns that are mostly
+#'   numbers. A column that already holds dates is skipped. A column named here
+#'   is converted whatever it holds.
+#' @param day_first How to read a date such as `03/04/2024`, where both numbers
+#'   could be the month. `TRUE`: 3 April. `FALSE`: 4 March. Left `NULL`:
+#'   decided for each column from its unambiguous cells, as
+#'   [sc_infer_day_first()] does, and month first when there are none.
+#' @return A new data frame (a plain one, not a `scelo_table`: use [sc_clean()]
+#'   for a record of what changed) in which the chosen columns have class
+#'   `Date`. All other columns, and the rows, are as in `df`.
+#' @examples
+#' d <- sc_sample("dirty")
+#' d[["Joined Date"]][2:3]
+#' sc_parse_dates(d)[["Joined Date"]][2:3]
 #' @export
 sc_parse_dates <- function(df, columns = NULL, day_first = NULL) {
   out <- df
@@ -709,7 +834,30 @@ sc_parse_dates <- function(df, columns = NULL, day_first = NULL) {
   out
 }
 
-#' @rdname sc_fix_encoding
+#' Turn yes / no columns into TRUE / FALSE
+#'
+#' Converts columns that say yes or no in several spellings (`Y`, `no`, `TRUE`,
+#' `off`) into logical columns. The spellings read as `TRUE` are `true`, `yes`,
+#' `y`, `t`, `on`, `ok` and a tick mark; those read as `FALSE` are `false`,
+#' `no`, `n`, `f`, `off` and a cross mark ([SC_TRUE_TOKENS] and
+#' [SC_FALSE_TOKENS]; capitals and surrounding spaces are ignored). A missing
+#' marker such as `"?"`, `"N/A"` or `"x"` becomes `NA`, and so does every other
+#' value. The numbers 1 and 0 in such a column are read as `TRUE` and
+#' `FALSE`. In [sc_clean()] this is the
+#' `"standardise-booleans"` step.
+#' @param df A data frame. It is not changed.
+#' @param columns Character vector naming the columns to convert. Left `NULL`:
+#'   the text columns that have at least 4 filled text cells, hold both a true
+#'   spelling and a false spelling, have no more than 5 % of other values, and
+#'   are not already written only as `true` / `false`. A column named here is
+#'   converted whatever it holds, so any value that is not one of the spellings
+#'   is lost. A column that is already logical is skipped.
+#' @return A new data frame (a plain one, not a `scelo_table`: use [sc_clean()]
+#'   for a record of what changed) in which the chosen columns are logical
+#'   (`TRUE`, `FALSE` or `NA`). All other columns, and the rows, are as in
+#'   `df`.
+#' @examples
+#' sc_booleans(data.frame(active = c("Y", "no", "TRUE", "n", "?")))$active
 #' @export
 sc_booleans <- function(df, columns = NULL) {
   out <- df
@@ -728,13 +876,46 @@ sc_booleans <- function(df, columns = NULL) {
         v[str_u] <- ifelse(t %in% SC_MISSING_TOKENS, NA, ifelse(t %in% SC_TRUE_TOKENS, TRUE, ifelse(t %in% SC_FALSE_TOKENS, FALSE, NA)))
         res <- v[match(x, ux)]
       }
+      # 1 / 0 among the yes / no spellings are the same answer, not something to lose
+      num <- .sc_num_or_na(x)
+      res[!is.na(num) & num == 1] <- TRUE
+      res[!is.na(num) & num == 0] <- FALSE
+    } else if (is.numeric(col)) {
+      res[!is.na(col) & col == 1] <- TRUE
+      res[!is.na(col) & col == 0] <- FALSE
     }
     out[[c]] <- res
   }
   out
 }
 
-#' @rdname sc_fix_encoding
+#' Empty placeholder numbers such as -999
+#'
+#' Empties the placeholder numbers that old systems store where a value is
+#' unknown. Left to itself the function is cautious. In each numeric column it
+#' empties a value only when all three hold: it is one of the usual
+#' placeholders ([SC_NUMERIC_SENTINELS]: -1, -9, -99, -999, 9, 99, 999, 9999
+#' and their longer forms); it occurs at least 3 times; and it lies far outside
+#' the column's real values, at least 5 interquartile ranges (the distance from
+#' the lower to the upper quartile) below the lower quartile or above the upper
+#' one. In [sc_clean()] this is the `"replace-numeric-sentinels"` step.
+#' @param df A data frame. It is not changed.
+#' @param columns Character vector naming the columns to work on. Left `NULL`:
+#'   every column. Only numeric columns are touched; text columns pass through
+#'   unchanged (run [sc_parse_numbers()] first when the numbers are typed as
+#'   text).
+#' @param values Numeric vector of the values to empty. Given, exactly these
+#'   values are emptied in every chosen numeric column, with none of the three
+#'   tests above. Left `NULL`: the cautious rule above decides, column by
+#'   column.
+#' @return A new data frame (a plain one, not a `scelo_table`: use [sc_clean()]
+#'   for a record of what changed) with the placeholders replaced by `NA`.
+#'   Rows, columns and their order are as in `df`.
+#' @examples
+#' d <- sc_sample("dirty")
+#' sum(d$age == -999)
+#' sum(is.na(sc_sentinels(d)$age))
+#' sc_sentinels(data.frame(age = c(34, 41, 0, 29)), values = 0)$age
 #' @export
 sc_sentinels <- function(df, columns = NULL, values = NULL) {
   out <- df
@@ -750,7 +931,27 @@ sc_sentinels <- function(df, columns = NULL, values = NULL) {
   out
 }
 
-#' @rdname sc_fix_encoding
+#' Make a number column out of one with a few text leftovers
+#'
+#' Converts a column that is nearly all numbers but has a few text leftovers,
+#' such as `"6+"` or `"n/k"`, into a numeric column. Each text cell is first
+#' read by [sc_parse_number()]. Where that fails, a number at the start of the
+#' cell is kept (`"6+"` gives 6, `"12 approx"` gives 12) and a cell with no
+#' leading number becomes `NA`. In [sc_clean()] this is the `"coerce-numeric"`
+#' step.
+#' @param df A data frame. It is not changed.
+#' @param columns Character vector naming the columns to convert. Left `NULL`:
+#'   the text columns that [sc_column_type()] calls `"number"`, that is, those
+#'   in which at least 80 % of the filled cells are already plain numbers. A
+#'   column named here is converted whatever it holds, so text with no leading
+#'   number is lost.
+#' @return A new data frame (a plain one, not a `scelo_table`: use [sc_clean()]
+#'   for a record of what changed) in which the chosen columns are numeric. All
+#'   other columns, and the rows, are as in `df`.
+#' @examples
+#' df <- data.frame(claims = c("1", "2", "0", "6+", "3", "1", "2", "0", "1",
+#'                             "n/k"))
+#' sc_coerce_numeric(df)$claims
 #' @export
 sc_coerce_numeric <- function(df, columns = NULL) {
   out <- df
@@ -759,7 +960,25 @@ sc_coerce_numeric <- function(df, columns = NULL) {
   out
 }
 
-#' @rdname sc_fix_encoding
+#' Replace one value with another in one column
+#'
+#' Replaces one value with another in one column, for example a misspelt label
+#' with the correct one. Only cells equal to `from` are changed. The whole cell
+#' must match exactly: capitals and spaces count, so `"West"` does not match
+#' `"west"` or `"West "`. In [sc_clean()] this is the `"recode-value"` step,
+#' which finds a misspelling by itself or takes `list(column = list(recode =
+#' c(old = "new")))`.
+#' @param df A data frame. It is not changed.
+#' @param column Name of the column to change.
+#' @param from The value to replace.
+#' @param to The value to put in its place.
+#' @return A new data frame (a plain one, not a `scelo_table`: use [sc_clean()]
+#'   for a record of what changed) with the value replaced in that column (a
+#'   factor column comes back as character). All other columns, and the rows,
+#'   are as in `df`.
+#' @examples
+#' df <- data.frame(region = c("West", "Wset", "East"))
+#' sc_recode(df, "region", "Wset", "West")$region
 #' @export
 sc_recode <- function(df, column, from, to) {
   out <- df
@@ -773,12 +992,31 @@ sc_recode <- function(df, column, from, to) {
   out
 }
 
-#' @rdname sc_fix_encoding
+#' Empty years that lie in the future
+#'
+#' Empties the years that lie in the future, such as an underwriting year of
+#' 2091, in year columns. A cell is emptied when it is a whole number greater
+#' than `max_year`. In [sc_clean()] this is the `"null-future-years"` step.
+#' @param df A data frame. It is not changed.
+#' @param columns Character vector naming the columns to check. Left `NULL`:
+#'   the numeric columns whose name contains `year` or `yr`, in any case, and
+#'   whose every value reads as a calendar year (1900 to 2100). A column you
+#'   name is checked whatever it holds.
+#' @param max_year The last year allowed. Left `NULL`: the current calendar
+#'   year.
+#' @return A new data frame (a plain one, not a `scelo_table`: use [sc_clean()]
+#'   for a record of what changed) with the future years replaced by `NA`.
+#'   Rows, columns and their order are as in `df`.
+#' @examples
+#' df <- data.frame(uw_year = c(2019, 2024, 2091))
+#' sc_future_years(df, max_year = 2025)$uw_year
 #' @export
 sc_future_years <- function(df, columns = NULL, max_year = NULL) {
   cut <- if (is.null(max_year)) as.integer(format(Sys.Date(), "%Y")) else max_year
   out <- df
-  cols <- columns %||% names(out)[vapply(names(out), function(c) grepl(.SC_YEAR_COL_RE, c, ignore.case = TRUE) && is.numeric(out[[c]]), logical(1))]
+  # left to itself, only number columns whose every value reads as a calendar year (1900 to 2100): the test the plan applies
+  holds_years <- function(v) { v <- v[!is.na(v)]; length(v) > 0 && min(v) >= 1900 && max(v) <= 2100 }
+  cols <- columns %||% names(out)[vapply(names(out), function(c) grepl(.SC_YEAR_COL_RE, c, ignore.case = TRUE) && is.numeric(out[[c]]) && holds_years(out[[c]]), logical(1))]
   for (c in cols) {
     v <- out[[c]]
     v[!is.na(v) & v > cut & v %% 1 == 0] <- NA
@@ -787,9 +1025,49 @@ sc_future_years <- function(df, columns = NULL, max_year = NULL) {
   out
 }
 
-#' @rdname sc_fix_encoding
+#' Fill missing cells with a typical value
+#'
+#' @description
+#' Fills the missing cells of a column with one typical value, and adds a
+#' column that marks which cells were filled. A cell is missing when it is `NA`
+#' or, in a character column, an empty string. In [sc_clean()] this is the
+#' `"impute-missing"` step.
+#'
+#' With `strategy = "auto"` a column is filled only when a fill can be
+#' defended. It is skipped when it has fewer than 4 known values, when more
+#' than 95 % of it is missing, when it holds dates, or when it is text that
+#' reads as an identifier or free text (more distinct values than the larger of
+#' 20 and 2 % of the known cells) or has no value common enough to stand for
+#' the rest (the commonest covers under 2 %). The other strategies fill
+#' whatever column they are given.
+#' @param df A data frame. It is not changed.
+#' @param columns Character vector naming the columns to fill. Left `NULL`:
+#'   every column that has missing cells.
+#' @param strategy What to fill with:
+#'   * `"auto"` (the default): the median for a number column, the commonest
+#'     value for any other, subject to the rules above;
+#'   * `"median"`: the median of the column's numbers;
+#'   * `"mean"`: their average;
+#'   * `"mode"`: the commonest value;
+#'   * `"value"`: the value given in `value`.
+#'
+#'   `"median"` and `"mean"` skip a column with no numbers. Any other text is
+#'   refused.
+#' @param indicator `TRUE` (the default) adds, right after each filled column,
+#'   a logical column named `was_missing_<column>` (the column's name in
+#'   snake_case) that is `TRUE` where a cell was filled. It is not added when a
+#'   column of that name already exists.
+#' @param value The fill for `strategy = "value"`. Not used otherwise.
+#' @return A new data frame (a plain one, not a `scelo_table`: use [sc_clean()]
+#'   for a record of what changed) with the missing cells filled and, with
+#'   `indicator`, the marker columns added. The rows are as in `df`.
+#' @examples
+#' df <- data.frame(age = c(30, NA, 40, 50, 44))
+#' sc_impute(df)
+#' sc_impute(df, strategy = "value", value = 0, indicator = FALSE)$age
 #' @export
 sc_impute <- function(df, columns = NULL, strategy = "auto", indicator = TRUE, value = NULL) {
+  if (!is.character(strategy) || length(strategy) != 1 || !strategy %in% c("auto", "median", "mean", "mode", "value")) stop(sprintf("strategy must be one of 'auto', 'median', 'mean', 'mode', 'value', not '%s'", paste(format(strategy), collapse = ", ")), call. = FALSE)
   out <- df
   cols <- columns %||% names(out)
   existing <- names(out)
@@ -829,7 +1107,32 @@ sc_impute <- function(df, columns = NULL, strategy = "auto", indicator = TRUE, v
   out
 }
 
-#' @rdname sc_fix_encoding
+#' Pull extreme values in to a limit (winsorise)
+#'
+#' Pulls the extreme values of numeric columns in to a limit, without dropping
+#' any row. The limits are the Tukey fences: the lower quartile minus `k` times
+#' the interquartile range (the distance between the lower and upper
+#' quartiles), and the upper quartile plus `k` times that range. A value beyond
+#' a fence is replaced by the fence; values inside are unchanged and `NA` stays
+#' `NA`. In [sc_clean()] this is the `"cap-outliers"` step.
+#' @param df A data frame. It is not changed.
+#' @param columns Character vector naming the columns to cap. Left `NULL`:
+#'   every numeric column, except those where capping makes no sense: a column
+#'   whose name contains `year` or `yr` (a year is a fact, not a spread of
+#'   values), one whose quartiles are equal, one with nothing beyond the fences
+#'   at `k = 1.5`, and one whose values are all different and whose name ends
+#'   in `id`, `no`, `num`, `number`, `ref` or `code` (an identifier). A numeric
+#'   column named here is capped without those exceptions; a named column that
+#'   is not numeric is ignored.
+#' @param k How many interquartile ranges beyond the quartiles the fences sit.
+#'   1.5 (the default) is the usual choice; 3 caps only the far outliers.
+#' @return A new data frame (a plain one, not a `scelo_table`: use [sc_clean()]
+#'   for a record of what changed) with the chosen columns capped. All other
+#'   columns, and the rows, are as in `df`.
+#' @examples
+#' df <- data.frame(paid = c(10, 12, 11, 13, 12, 500))
+#' sc_cap_outliers(df)$paid
+#' sc_cap_outliers(df, k = 3)$paid
 #' @export
 sc_cap_outliers <- function(df, columns = NULL, k = 1.5) {
   out <- df
@@ -847,7 +1150,23 @@ sc_cap_outliers <- function(df, columns = NULL, k = 1.5) {
   out
 }
 
-#' @rdname sc_fix_encoding
+#' Drop rows that repeat an earlier row
+#'
+#' Drops the rows that repeat an earlier row, keeping the first of each. In
+#' [sc_clean()] this is the `"drop-duplicates"` step, which always compares
+#' whole rows.
+#' @param df A data frame. It is not changed.
+#' @param columns Character vector naming the columns that decide whether two
+#'   rows are the same. Left `NULL`: all of them, so only exact copies are
+#'   dropped. Given: a row is dropped when an earlier row has the same values
+#'   in these columns, whatever the other columns hold.
+#' @return A new data frame (a plain one, not a `scelo_table`: use [sc_clean()]
+#'   for a record of what changed) without the repeated rows, in the original
+#'   order and with the rows numbered again from 1.
+#' @examples
+#' d <- sc_sample("dirty")
+#' c(nrow(d), nrow(sc_dedupe(d)))
+#' nrow(sc_dedupe(d, "Email"))
 #' @export
 sc_dedupe <- function(df, columns = NULL) {
   keep <- !.sc_duplicated_rows(if (length(columns)) df[columns] else df)
@@ -856,7 +1175,21 @@ sc_dedupe <- function(df, columns = NULL) {
   out
 }
 
-#' @rdname sc_fix_encoding
+#' Drop columns that are almost entirely empty
+#'
+#' Drops the columns in which nearly every cell is empty. A cell is empty when
+#' it is `NA` or, in a character column, an empty string. In [sc_clean()] this
+#' is the `"drop-empty-cols"` step, with the threshold fixed at 0.95.
+#' @param df A data frame. It is not changed.
+#' @param threshold A column is dropped when more than this share of its cells
+#'   is empty: 0.95 (the default) drops columns over 95 % empty, 0.5 those over
+#'   half empty.
+#' @return A new data frame (a plain one, not a `scelo_table`: use [sc_clean()]
+#'   for a record of what changed) without those columns. When every column
+#'   would be dropped, none is: the data frame comes back whole.
+#' @examples
+#' d <- sc_sample("dirty")
+#' setdiff(names(d), names(sc_drop_empty(d)))
 #' @export
 sc_drop_empty <- function(df, threshold = 0.95) {
   miss <- vapply(df, function(col) mean(.sc_missing_mask(col)), numeric(1))
@@ -865,7 +1198,21 @@ sc_drop_empty <- function(df, threshold = 0.95) {
   df[setdiff(names(df), cols)]
 }
 
-#' @rdname sc_fix_encoding
+#' Drop columns that hold a single value
+#'
+#' Drops the columns that hold the same value in every filled cell, since they
+#' tell the rows apart in nothing. Empty cells are not counted, so a column
+#' that is `"ZA"` wherever it is filled is dropped. A column with no filled
+#' cell at all is left to [sc_drop_empty()]. In [sc_clean()] this is the
+#' `"drop-constant-cols"` step.
+#' @param df A data frame. It is not changed.
+#' @return A new data frame (a plain one, not a `scelo_table`: use [sc_clean()]
+#'   for a record of what changed) without those columns. When every column
+#'   would be dropped (a data frame with one row, say), none is: the data frame
+#'   comes back whole.
+#' @examples
+#' d <- sc_sample("dirty")
+#' setdiff(names(d), names(sc_drop_constant(d)))
 #' @export
 sc_drop_constant <- function(df) {
   cols <- names(df)[vapply(df, .sc_is_constant, logical(1))]
@@ -878,7 +1225,26 @@ sc_drop_constant <- function(df) {
   length(present) > 0 && length(unique(present)) == 1
 }
 
-#' @rdname sc_fix_encoding
+#' Lower-case labels that differ only by case
+#'
+#' Lower-cases the text columns in which the same label is written in different
+#' cases (`WEST`, `West`, `west`). Every text cell of a chosen column is put in
+#' lower case, so the spellings become one label. In [sc_clean()] this is the
+#' `"lowercase-categoricals"` step.
+#' @param df A data frame. It is not changed.
+#' @param columns Character vector naming the columns to lower-case. Left
+#'   `NULL`: the text columns in which at least two of the 8 commonest values
+#'   differ only by case. Other text columns, such as names and free text, are
+#'   left alone. A text column named here is lower-cased whatever it holds; a
+#'   column that is not text is ignored.
+#' @return A new data frame (a plain one, not a `scelo_table`: use [sc_clean()]
+#'   for a record of what changed) with the chosen columns in lower case (a
+#'   factor column comes back as character). All other columns, and the rows,
+#'   are as in `df`.
+#' @examples
+#' df <- data.frame(region = c("WEST", "West", "west", "East"),
+#'                  name = c("Ann", "Bob", "Cy", "Di"))
+#' sc_lowercase(df)
 #' @export
 sc_lowercase <- function(df, columns = NULL) {
   out <- df
@@ -887,7 +1253,19 @@ sc_lowercase <- function(df, columns = NULL) {
   out
 }
 
-#' @rdname sc_fix_encoding
+#' Rename the columns to snake_case
+#'
+#' Renames the columns to lower-case words joined by underscores (`"Customer
+#' Name"` becomes `customer_name`). Each name is converted by
+#' [sc_snake_case()]. Names already in that form are kept. The data is not
+#' touched. In [sc_clean()] this is the `"rename-snake-case"` step.
+#' @param df A data frame. It is not changed.
+#' @return A new data frame (a plain one, not a `scelo_table`: use [sc_clean()]
+#'   for a record of what changed) with the columns renamed. When two columns
+#'   would end up with the same name (`"A b"` beside `"a_b"`), no column is
+#'   renamed at all and the data frame comes back with its names as they were.
+#' @examples
+#' names(sc_snake_names(sc_sample("dirty")))[1:4]
 #' @export
 sc_snake_names <- function(df) {
   mapping <- .sc_snake_mapping(names(df))
@@ -1156,16 +1534,33 @@ sc_snake_names <- function(df) {
   )
 }
 
-#' What the data asks for: the cleaning plan
+#' List the cleaning steps a dataset needs
 #'
-#' One row per proposed cleaning op with its evidence (cells, columns, why)
-#' and a `safe` flag. Safe ops are applied by `sc_clean(df)`; the rest only
-#' by `sc_clean(df, "all")` or by naming them. Read it the way you would read
-#' the IDE's banner.
-#' @param df A data frame.
-#' @return A `scelo_table` with `op`, `title`, `safe`, `cells`, `columns`, `why`.
+#' Lists the cleaning steps a dataset needs, with the evidence for each,
+#' without changing anything. This is the plan [sc_clean()] works from. Every
+#' column is examined once and each step that finds something to do gets a row.
+#' Steps marked safe repair or type values without losing information; they are
+#' the ones `sc_clean(df)` runs. The others change or remove data and run only
+#' with `sc_clean(df, "all")` or when you name them.
+#' @param df The data frame to examine. It is not changed.
+#' @return A `scelo_table` with one row per proposed step and the columns
+#'   * `op`: the step's name, as [sc_clean()] takes it (`"parse-dates"`);
+#'   * `title`: the step in words;
+#'   * `safe`: `TRUE` when `sc_clean(df)` runs it by default;
+#'   * `cells`: how much it would touch: cells for most steps, rows for
+#'     `drop-duplicates`, columns for the steps that drop or rename columns,
+#'     label spellings for `lowercase-categoricals`;
+#'   * `columns`: the columns it would touch, separated by commas. Empty for
+#'     the steps that look at every text column or at whole rows;
+#'   * `why`: the evidence.
+#'
+#'   A step with nothing to do has no row, and at most one misspelt label
+#'   (`recode-value`) is proposed at a time. The note says how many of the
+#'   steps are safe; on clean data the table is empty and the note says so.
 #' @examples
-#' sc_suggest(sc_sample("dirty"))
+#' plan <- sc_suggest(sc_sample("dirty"))
+#' plan$op[1:4]
+#' plan$columns[plan$op == "parse-dates"]
 #' @export
 sc_suggest <- function(df) {
   .sc_tool("sc_suggest", list(df = df), df, {
@@ -1298,37 +1693,316 @@ sc_suggest <- function(df) {
 
 .sc_plan_sig <- function(plan) paste(vapply(plan, function(o) paste(o$op, o$cells, paste(o$columns, collapse = "|"), sep = "\r"), character(1)), collapse = "\n")
 
+.sc_need_columns <- function(df, cols) {
+  have <- names(df)
+  for (c in cols) {
+    if (c %in% have) next
+    d <- as.vector(utils::adist(tolower(c), tolower(have)))
+    near <- have[order(d)][sort(d) <= max(2L, nchar(c) %/% 3L)]
+    near <- utils::head(near, 3L)
+    hint <- if (length(near)) sprintf(" Did you mean %s?", paste(sprintf("'%s'", near), collapse = ", ")) else ""
+    stop(sprintf("column '%s' is not in the data.%s The columns are: %s.", c, hint, paste(have, collapse = ", ")), call. = FALSE)
+  }
+}
+
+# One column's entry in a per-column plan as list(list(op, arg), ...): a
+# name, a vector of names, or name = setting pairs.
+.sc_column_methods <- function(column, value) {
+  items <- list()
+  push <- function(name, arg) items[[length(items) + 1L]] <<- list(name = name, arg = arg)
+  bad <- function(v) stop(sprintf("column '%s': give a cleaning method name, a vector of them, or list(name = setting); got %s.", column, class(v)[1]), call. = FALSE)
+  walk <- function(v) {
+    nms <- names(v)
+    if (is.character(v) && is.null(nms)) {
+      for (x in v) push(x, NULL)
+    } else if (is.list(v) || !is.null(nms)) {
+      for (i in seq_along(v)) {
+        nm <- if (is.null(nms)) "" else nms[i]
+        el <- v[[i]]
+        if (nzchar(nm)) push(nm, el) else if (is.character(el) || is.list(el)) walk(el) else bad(el)
+      }
+    } else {
+      bad(v)
+    }
+  }
+  walk(value)
+  lapply(items, function(it) {
+    raw <- gsub("_", "-", tolower(trimws(it$name)), fixed = TRUE)
+    if (raw %in% c("median", "mean", "mode") && is.null(it$arg)) {
+      op <- "impute-missing"; arg <- raw
+    } else {
+      op <- .sc_norm_op(it$name); arg <- it$arg
+    }
+    if (op %in% .SC_FRAME_OPS) {
+      stop(sprintf("'%s' works on whole rows or on the whole table, so it cannot be given for one column ('%s'). Run it on its own: sc_clean(df, \"%s\").", it$name, column, it$name), call. = FALSE)
+    }
+    list(op = op, arg = arg)
+  })
+}
+
+# Run one op on one column, with the setting it was given.
+.sc_apply_column_op <- function(df, col, op, arg) {
+  switch(op,
+    "fix-encoding" = sc_fix_encoding(df, col),
+    "trim" = sc_trim(df, col),
+    "collapse-whitespace" = sc_collapse_ws(df, col),
+    "missing-tokens" = sc_missing_tokens(df, col, tokens = if (is.null(arg)) NULL else as.character(unlist(arg))),
+    "recode-value" = {
+      if (is.null(arg) || !length(arg) || is.null(names(arg))) {
+        stop(sprintf("column '%s': recode needs the values to replace, as old = new: list(%s = list(recode = c(\"Pendng\" = \"Pending\"))).", col, col), call. = FALSE)
+      }
+      for (i in seq_along(arg)) df <- sc_recode(df, col, names(arg)[i], arg[[i]])
+      df
+    },
+    "standardise-booleans" = sc_booleans(df, col),
+    "parse-dates" = {
+      key <- if (is.null(arg)) "auto" else if (is.logical(arg)) (if (isTRUE(arg)) "dmy" else "mdy") else gsub("_", "-", tolower(trimws(as.character(arg))), fixed = TRUE)
+      day_first <- switch(key, auto = NULL, dmy = , "day-first" = , dayfirst = TRUE, mdy = , "month-first" = , monthfirst = FALSE,
+        stop(sprintf("column '%s': dates take \"dmy\" (day first), \"mdy\" (month first) or \"auto\" (decided from the unambiguous cells); got '%s'.", col, arg), call. = FALSE))
+      sc_parse_dates(df, col, day_first = day_first)
+    },
+    "parse-numeric" = sc_parse_numbers(df, col),
+    "coerce-numeric" = sc_coerce_numeric(df, col),
+    "replace-numeric-sentinels" = sc_sentinels(df, col, values = if (is.null(arg)) NULL else as.numeric(unlist(arg))),
+    "null-future-years" = sc_future_years(df, col, max_year = if (is.null(arg)) NULL else as.integer(arg)),
+    "lowercase-categoricals" = sc_lowercase(df, col),
+    "cap-outliers" = sc_cap_outliers(df, col, k = if (is.null(arg)) 1.5 else as.numeric(arg)),
+    "impute-missing" = {
+      if (is.null(arg) || (is.character(arg) && tolower(trimws(arg)) %in% .SC_IMPUTE_STRATEGIES)) {
+        sc_impute(df, col, strategy = if (is.null(arg)) "auto" else tolower(trimws(arg)))
+      } else {
+        sc_impute(df, col, strategy = "value", value = arg)
+      }
+    },
+    stop(op)
+  )
+}
+
+# A cell as written, so that retyping alone ("5" read as 5) does not count
+# as a change.
+.sc_cell_text <- function(v) {
+  if (inherits(v, "POSIXt")) {
+    midnight <- format(v, "%H:%M:%S") == "00:00:00"
+    return(ifelse(midnight, format(v, "%Y-%m-%d"), format(v, "%Y-%m-%d %H:%M:%S")))
+  }
+  if (inherits(v, "Date")) return(format(v, "%Y-%m-%d"))
+  if (is.numeric(v)) return(vapply(v, function(x) format(x, digits = 15, trim = TRUE, drop0trailing = TRUE, scientific = FALSE), character(1)))
+  as.character(v)
+}
+
+# c(cells whose written value changed, cells emptied, cells filled).
+.sc_column_change <- function(before, after) {
+  bm <- .sc_missing_mask(before); am <- .sc_missing_mask(after)
+  both <- !bm & !am
+  changed <- if (any(both)) sum(.sc_cell_text(before[both]) != .sc_cell_text(after[both])) else 0L
+  c(changed = changed, emptied = sum(am & !bm), filled = sum(bm & !am))
+}
+
+.sc_why_unchanged <- function(df, col, op, arg) {
+  c <- df[[col]]
+  if (op %in% c("cap-outliers", "replace-numeric-sentinels", "null-future-years") && !is.numeric(c)) {
+    return(" The column does not hold numbers yet: give it \"numbers\" as well.")
+  }
+  if (op == "impute-missing" && (is.null(arg) || identical(arg, "auto"))) {
+    miss <- .sc_missing_mask(c)
+    if (any(miss)) {
+      why <- .sc_impute_skip(c, c[!miss], sum(miss), sc_column_type(c))
+      if (!is.null(why)) return(sprintf(" Left alone: %s. Name a fill to insist, for example list(impute = \"mode\") or list(impute = 0).", why))
+    }
+  }
+  ""
+}
+
+.sc_setting_text <- function(arg) {
+  if (is.null(arg)) return("")
+  if (!is.null(names(arg))) return(sprintf(" (%s)", paste(sprintf("'%s' → '%s'", names(arg), unlist(arg)), collapse = ", ")))
+  sprintf(" (%s)", paste(unlist(arg), collapse = ", "))
+}
+
+# Apply a per-column plan list(column = method(s)): each column gets exactly
+# what was asked, in the IDE's order.
+.sc_clean_columns <- function(df, spec) {
+  .sc_need_columns(df, names(spec))
+  plan <- list()
+  for (col in names(spec)) for (m in .sc_column_methods(col, spec[[col]])) plan[[length(plan) + 1L]] <- list(col = col, op = m$op, arg = m$arg)
+  out <- df
+  notes <- character()
+  for (op in .SC_COLUMN_OP_ORDER) {
+    for (step in plan) {
+      if (step$op != op) next
+      before <- out[[step$col]]
+      n_cols <- ncol(out)
+      out <- .sc_apply_column_op(out, step$col, op, step$arg)
+      ch <- .sc_column_change(before, out[[step$col]])
+      parts <- character()
+      if (ch[["changed"]]) parts <- c(parts, sprintf("%s cell(s) rewritten", .sc_fmt_n(ch[["changed"]])))
+      if (ch[["emptied"]]) parts <- c(parts, sprintf("%s emptied", .sc_fmt_n(ch[["emptied"]])))
+      if (ch[["filled"]]) parts <- c(parts, sprintf("%s filled%s", .sc_fmt_n(ch[["filled"]]), if (ncol(out) > n_cols) ", was_missing indicator added" else ""))
+      notes <- c(notes, sprintf("%s: %s%s: %s", step$col, .SC_OP_TITLES[[op]], .sc_setting_text(step$arg),
+                                if (length(parts)) paste0(paste(parts, collapse = ", "), ".") else paste0("nothing to change.", .sc_why_unchanged(out, step$col, op, step$arg))))
+    }
+  }
+  list(df = out, notes = notes, steps = length(plan))
+}
+
+# Put the cleaned columns back where they were; a column cleaning added
+# (was_missing_*) follows the one it describes.
+.sc_write_back <- function(full, part, cols) {
+  part_cols <- names(part)
+  out <- list(); nm <- character()
+  for (c in names(full)) {
+    if (!c %in% cols) {
+      out[[length(out) + 1L]] <- full[[c]]; nm <- c(nm, c)
+      next
+    }
+    out[[length(out) + 1L]] <- part[[c]]; nm <- c(nm, c)
+    j <- match(c, part_cols) + 1L
+    while (j <= length(part_cols) && !part_cols[j] %in% cols) {
+      if (!part_cols[j] %in% names(full)) {
+        out[[length(out) + 1L]] <- part[[part_cols[j]]]; nm <- c(nm, part_cols[j])
+      }
+      j <- j + 1L
+    }
+  }
+  names(out) <- nm
+  out <- as.data.frame(out, stringsAsFactors = FALSE, check.names = FALSE, optional = TRUE)
+  names(out) <- nm
+  for (a in setdiff(names(attributes(full)), c("names", "row.names", "class"))) attr(out, a) <- attr(full, a)
+  out
+}
+
 #' Clean a data frame
 #'
-#' `sc_clean(df)` runs the safe ops once; `sc_clean(df, "all")` runs
-#' everything until clean (at most 8 passes, or until the same plan comes
-#' back twice). `ops` may also be a character vector of op names (aliases
-#' accepted: "dedupe", "winsorize", "impute", "snake", "dates", "money" ...).
-#' The returned table's notes list exactly what changed; nothing is printed.
-#' @param df A data frame.
-#' @param ops `NULL` / `"safe"` for the safe ops, `"all"` for everything, or
-#'   a character vector of op names (see [SC_ALL_OPS]).
-#' @param passes Maximum passes (default 1, or 8 for `"all"`).
-#' @return A `scelo_table` of the cleaned data.
+#' Cleans a dataset: fixes what is safe to fix, or everything, or the steps
+#' you name, on the whole table or column by column. There are four ways to
+#' say what to do, all through `ops`:
+#'
+#' * `sc_clean(df)` runs the nine *safe* steps once. They repair and type
+#'   values without losing information.
+#' * `sc_clean(df, "all")` also runs the steps that change or remove data
+#'   (fill gaps, cap outliers, drop duplicates and so on) and repeats until
+#'   nothing is left to do, at most eight times.
+#' * `sc_clean(df, c("dates", "numbers", "dedupe"))` runs only the steps
+#'   named.
+#' * `sc_clean(df, list(paid = "numbers", dob = "dates", age = list(impute = "median")))`
+#'   gives each column its own method. Every step named is applied to that
+#'   column whether or not [sc_suggest()] proposed it, and nothing else is
+#'   touched.
+#'
+#' In the first three forms a step runs only where the data shows it is
+#' needed (see `sc_suggest(df)` for the plan and the evidence), and
+#' `columns` limits it to the columns you list. Nothing is printed: the
+#' notes on the result list exactly what changed.
+#'
+#' @section The steps:
+#' Short names that are also accepted are in brackets; a setting a step
+#' takes in the per-column form is shown after it.
+#'
+#' * `"fix-encoding"` (safe; "encoding", "mojibake"): repair garbled accents
+#'   and drop invisible characters.
+#' * `"trim"` (safe; "strip", "whitespace"): remove spaces at the start and
+#'   end of text.
+#' * `"collapse-whitespace"` (safe; "collapse"): turn runs of spaces inside
+#'   text into one space.
+#' * `"missing-tokens"` (safe; "missing", "nulls"): empty the cells that
+#'   only say the value is missing ("N/A", "?", "-", "TBD", "null").
+#'   Setting: your own vector of markers.
+#' * `"standardise-booleans"` (safe; "booleans", "bool"): turn yes / no,
+#'   Y / N, true / false, on / off into `TRUE` / `FALSE`.
+#' * `"parse-dates"` (safe; "dates"): read dates written as text, in mixed
+#'   formats, as dates. Setting: `"dmy"` day first, `"mdy"` month first,
+#'   `"auto"` decided from the unambiguous cells (the default).
+#' * `"parse-numeric"` (safe; "numbers", "money"): read numbers written as
+#'   text ("R 1,200.50", "12\%", "(300)") as numbers.
+#' * `"coerce-numeric"` (safe; "coerce"): in a number column with a few text
+#'   leftovers, keep the leading number ("6+" to 6) and empty the rest.
+#' * `"replace-numeric-sentinels"` (safe; "sentinels"): empty placeholder
+#'   numbers such as -999 or 9999 that stand far outside the column's real
+#'   values. Setting: the values to empty.
+#' * `"recode-value"` ("recode", "typos"): replace a misspelt label with
+#'   the common spelling next to it. Setting, per column only:
+#'   `c(old = "new")`.
+#' * `"null-future-years"` ("future-years"): empty years later than this
+#'   year in a year column. Setting: the last year allowed.
+#' * `"lowercase-categoricals"` ("lowercase", "lower"): lower-case a text
+#'   column whose values differ only by case (WEST, West, west).
+#' * `"cap-outliers"` ("cap", "winsorize", "clip", "outliers"): pull extreme
+#'   numbers in to the Tukey fences, the quartiles plus or minus k times
+#'   the interquartile range. Nothing is dropped. Setting: k, default 1.5.
+#' * `"impute-missing"` ("impute", "fill", "fillna"): fill empty cells and
+#'   add a `was_missing_<column>` column marking them. Setting: `"median"`,
+#'   `"mean"`, `"mode"`, `"auto"` (median for numbers, the commonest value
+#'   for text; the default), or the value to fill with. `"median"`, `"mean"`
+#'   and `"mode"` may be given as the method itself.
+#' * `"drop-duplicates"` ("dedupe", "duplicates"): drop rows that repeat an
+#'   earlier row exactly. Whole table only.
+#' * `"drop-empty-cols"` ("empty"): drop columns more than 95\% empty. Whole
+#'   table only.
+#' * `"drop-constant-cols"` ("constant"): drop columns holding a single
+#'   value. Whole table only.
+#' * `"rename-snake-case"` ("snake", "headers"): rename the columns to
+#'   snake_case ("Customer Name" to customer_name). Whole table only.
+#'
+#' @param df The data frame to clean. It is not modified; a cleaned copy is
+#'   returned.
+#' @param ops What to do: `NULL` or `"safe"` (the default) for the safe
+#'   steps; `"all"` for every step, repeated until the data is clean; a
+#'   character vector of step names for only those steps; or a named list
+#'   `list(column = method)` giving a method for each column, where a method
+#'   is a step name, a vector of step names, or `list(step = setting)`. See
+#'   the section on the steps for every name and setting.
+#' @param passes How many times to analyse and clean again, since one fix
+#'   can reveal the next (a parsed number can show an outlier). Default 1,
+#'   or 8 for `"all"`. Stops early when nothing is left or the same plan
+#'   comes back twice.
+#' @param columns Limit the cleaning to these columns. The four whole-table
+#'   steps are left out. Not used with a named list in `ops`, which names
+#'   its own columns.
+#' @return A `scelo_table` of the cleaned data. `sc_notes()` on it lists
+#'   every step taken with the cells and columns it touched, then one
+#'   closing line with the shape before and after and what is still
+#'   available.
 #' @examples
-#' sc_clean(sc_sample("dirty"))
-#' sc_notes(sc_clean(sc_sample("dirty"), "all"))
+#' df <- sc_sample("dirty")
+#' sc_clean(df)
+#' sc_notes(sc_clean(df, "all"))
+#' sc_notes(sc_clean(df, c("dates", "numbers"), columns = c("Joined Date", "premium_zar")))
+#' sc_notes(sc_clean(df, list(premium_zar = list("numbers", cap = 3), Region = "lowercase",
+#'                            age = c("sentinels", "median"))))
 #' @export
-sc_clean <- function(df, ops = NULL, passes = NULL) {
-  .sc_tool("sc_clean", list(df = df, ops = ops, passes = passes), df, {
+sc_clean <- function(df, ops = NULL, passes = NULL, columns = NULL) {
+  .sc_tool("sc_clean", list(df = df, ops = ops, passes = passes, columns = columns), df, {
+    full <- if (inherits(df, "scelo_table")) sc_df(df) else as.data.frame(df, stringsAsFactors = FALSE)
+    rows0 <- nrow(full); cols0 <- ncol(full)
+    op_names <- names(ops)
+    if (!is.null(ops) && (!is.null(op_names) || (is.list(ops) && any(vapply(ops, function(o) !is.character(o) || length(o) != 1L, logical(1)))))) {
+      if (is.null(op_names) || any(!nzchar(op_names))) stop("sc_clean(df, list(column = method)): every entry needs its column name.", call. = FALSE)
+      if (!is.null(columns)) stop("sc_clean(df, list(column = method)) already names its columns: leave columns out.", call. = FALSE)
+      res <- .sc_clean_columns(full, as.list(ops))
+      notes <- c(res$notes, sprintf("%s×%d → %s×%d · %d step(s) on %d column(s), as asked.", .sc_fmt_n(rows0), cols0, .sc_fmt_n(nrow(res$df)), ncol(res$df), res$steps, length(ops)))
+      return(sc_table(res$df, title = sprintf("clean · %s rows", .sc_fmt_n(nrow(df))), notes = notes, stage = "soft"))
+    }
+    if (is.list(ops)) ops <- unlist(ops)
+    cols <- NULL
+    if (!is.null(columns)) {
+      cols <- unique(as.character(columns))
+      .sc_need_columns(full, cols)
+    }
     if (is.null(ops) || (is.character(ops) && length(ops) == 1 && tolower(ops) %in% c("safe", "default", "recommended"))) {
       enabled <- SC_SAFE_OPS
       max_passes <- if (is.null(passes) || !passes) 1L else as.integer(passes)
     } else if (is.character(ops) && length(ops) == 1 && tolower(ops) %in% c("all", "everything", "*")) {
-      enabled <- NULL
+      enabled <- if (is.null(cols)) NULL else setdiff(SC_ALL_OPS, .SC_FRAME_OPS)
       max_passes <- if (is.null(passes) || !passes) .SC_AUTO_CLEAN_MAX_PASSES else as.integer(passes)
     } else {
       enabled <- unique(vapply(as.character(ops), .sc_norm_op, character(1)))
       max_passes <- if (is.null(passes) || !passes) 1L else as.integer(passes)
+      if (!is.null(cols) && any(enabled %in% .SC_FRAME_OPS)) {
+        stop(sprintf("%s work(s) on whole rows or on the whole table, so cannot be limited with columns. Run it without columns.", paste(sort(intersect(enabled, .SC_FRAME_OPS)), collapse = ", ")), call. = FALSE)
+      }
     }
     keep <- function(plan) if (is.null(enabled)) plan else Filter(function(o) o$op %in% enabled, plan)
-    working <- if (inherits(df, "scelo_table")) sc_df(df) else as.data.frame(df, stringsAsFactors = FALSE)
-    rows0 <- nrow(working); cols0 <- ncol(working)
+    working <- if (is.null(cols)) full else full[cols]
     notes <- character()
     prev_sig <- NULL
     outcome <- "clean"
@@ -1350,13 +2024,17 @@ sc_clean <- function(df, ops = NULL, passes = NULL) {
       outcome <- "exhausted"
     }
     remaining <- if (length(notes)) .sc_analyse(working) else list()
+    if (!is.null(cols)) remaining <- Filter(function(o) !(o$op %in% .SC_FRAME_OPS), remaining)
     if (outcome == "exhausted" && max_passes > 1) outcome <- if (length(keep(remaining))) "exhausted" else "clean"
     if (!length(notes)) {
-      notes <- "Nothing to clean."
+      notes <- if (is.null(cols)) "Nothing to clean." else sprintf("Nothing to clean in %s.", paste(cols, collapse = ", "))
+      working <- full
     } else {
       rem_enabled <- keep(remaining)
       rem_other <- if (is.null(enabled)) list() else Filter(function(o) !(o$op %in% enabled), remaining)
+      if (!is.null(cols)) working <- .sc_write_back(full, working, cols)
       shape <- sprintf("%s×%d → %s×%d", .sc_fmt_n(rows0), cols0, .sc_fmt_n(nrow(working)), ncol(working))
+      if (!is.null(cols)) shape <- sprintf("%s · limited to %s", shape, paste(cols, collapse = ", "))
       if (outcome == "stalled") {
         notes <- c(notes, sprintf("%s · stalled: the same plan came back twice, so the rest needs a human.", shape))
       } else if (length(rem_enabled)) {

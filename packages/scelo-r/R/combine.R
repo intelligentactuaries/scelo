@@ -64,114 +64,236 @@
   out
 }
 
-#' The IDE's combine suggestion
+# sc_fn(a, b, c), sc_fn(list(a, b, c)) and sc_fn(a, list(b, c)) as one flat
+# list of data frames (at least two).
+.sc_frames <- function(fn, base, others) {
+  out <- list()
+  add <- function(x) {
+    if (is.data.frame(x)) {
+      out[[length(out) + 1L]] <<- x
+    } else if (is.list(x)) {
+      for (y in x) add(y)
+    } else {
+      stop(sprintf("%s combines data frames; got %s. Pass them one after another or as one list: %s(a, b, c) or %s(list(a, b, c)).",
+                   fn, class(x)[1], fn, fn), call. = FALSE)
+    }
+  }
+  add(base)
+  for (o in others) add(o)
+  if (length(out) < 2L) stop(sprintf("%s needs at least two datasets; got %d.", fn, length(out)), call. = FALSE)
+  out
+}
+
+# Frames first, then whatever was passed by position after them (where
+# `key` and `dedupe` sat before 0.1.3).
+.sc_split_legacy <- function(others) {
+  n <- length(others)
+  while (n > 0L && !is.list(others[[n]])) n <- n - 1L
+  list(frames = others[seq_len(n)], legacy = if (n < length(others)) others[(n + 1L):length(others)] else list())
+}
+
+# One value for every step, or one value per added dataset.
+.sc_per_step <- function(name, value, steps) {
+  if (is.null(value)) return(vector("list", steps))
+  if (length(value) == 1L) return(rep(as.list(value), steps))
+  if (length(value) != steps) {
+    stop(sprintf("%s has %d value(s) but %d dataset(s) are being added: give one value, or one per added dataset.", name, length(value), steps), call. = FALSE)
+  }
+  as.list(value)
+}
+
+.SC_JOIN_LEFT <- c("left", "join", "join-left")
+.SC_JOIN_INNER <- c("inner", "join-inner")
+
+.sc_join_how <- function(how) {
+  h <- if (is.null(how)) "left" else tolower(trimws(as.character(how)[1]))
+  if (h %in% .SC_JOIN_LEFT) return("left")
+  if (h %in% .SC_JOIN_INNER) return("inner")
+  stop(sprintf("how = \"%s\" is not a join this function does: use \"left\" (keep every base row) or \"inner\" (keep only base rows with a match).", how), call. = FALSE)
+}
+
+.sc_plain_df <- function(x) if (inherits(x, "scelo_table")) sc_df(x) else as.data.frame(x, stringsAsFactors = FALSE)
+
+.sc_suggest2 <- function(base, other) {
+  al <- .sc_aliases(base, other)
+  union <- ncol(base) + ncol(other) - length(al)
+  schema_overlap <- if (union) length(al) / union else 0
+  keys <- .sc_keys(base, other)
+  best <- if (length(keys)) keys[[1]] else NULL
+  if (schema_overlap >= 0.8 && !is.null(best) && best$overlap >= 0.7 && ncol(other) > length(al)) {
+    strategy <- "join-left"; key <- best$key; conf <- 0.75; dedupe <- FALSE
+  } else if (schema_overlap >= 0.8) {
+    strategy <- "append"; key <- NULL; dedupe <- TRUE
+    conf <- if (!is.null(best) && best$overlap >= 0.7) 0.6 else 0.9
+  } else if (!is.null(best) && best$overlap >= 0.5) {
+    strategy <- "join-left"; key <- best$key; conf <- min(0.95, best$score); dedupe <- FALSE
+  } else {
+    strategy <- "append"; key <- NULL; dedupe <- FALSE
+    conf <- if (schema_overlap >= 0.5) 0.5 else 0.25
+  }
+  row <- data.frame(
+    strategy = strategy, key = if (is.null(key)) NA_character_ else key,
+    right_key = if (!is.null(best) && !is.null(key)) best$right_key else NA_character_,
+    confidence = conf, dedupe_exact = dedupe, schema_overlap = schema_overlap, shared_columns = length(al),
+    candidate_keys = paste(vapply(keys, function(k) k$key, character(1)), collapse = ", "),
+    stringsAsFactors = FALSE
+  )
+  list(row = row, keys = keys)
+}
+
+#' Say how datasets should be combined
 #'
-#' Strategy (`append` / `join-left`), key, schema overlap and confidence
-#' for combining two frames, with the candidate keys in `attr(, "keys")`.
-#' @param base,other Two data frames.
-#' @return A one-row `scelo_table`: `strategy`, `key`, `right_key`,
-#'   `confidence`, `dedupe_exact`, `schema_overlap`, `shared_columns`,
-#'   `candidate_keys`.
+#' Says whether two or more datasets should be appended or joined, and
+#' shows the evidence. Each added dataset is compared with what has been
+#' combined so far. It is appended (rows added below) when at least 80\% of
+#' the columns line up, and joined (columns added alongside) when the two
+#' share a column that is at least 90\% unique and whose values overlap by at
+#' least 50\%. This is the decision [sc_combine()] takes; nothing is
+#' combined here.
+#' @param base The first data frame, or all of them as one list.
+#' @param ... The data frames to add, in order. Any number.
+#' @return A `scelo_table` with one row per added dataset: `strategy`
+#'   (`"append"` or `"join-left"`), `key` and `right_key` (the join columns
+#'   in the base and in the added dataset, `NA` for an append), `confidence`
+#'   (0 to 1: 0.7 and over is high, 0.4 and over medium), `dedupe_exact`
+#'   (whether exact duplicate rows would be dropped), `schema_overlap` (share
+#'   of columns the two have in common), `shared_columns` and
+#'   `candidate_keys`. With more than one added dataset a `dataset` column
+#'   numbers them from 2. `attr(, "keys")` holds the scored candidate keys of
+#'   the first step, `attr(, "steps")` of every step.
 #' @examples
 #' a <- data.frame(policy_id = c("P1", "P2", "P3"), premium = 1:3)
 #' b <- data.frame(Policy_ID = c("P1", "P2", "P2", "P4"), claims = 0:3, premium = 9)
 #' sc_suggest_combine(a, b)
+#' sc_suggest_combine(a, b, data.frame(policy_id = c("P1", "P3"), paid = 5:6))
 #' @export
-sc_suggest_combine <- function(base, other) {
-  .sc_tool("sc_suggest_combine", list(base = base, other = other), base, {
-    al <- .sc_aliases(base, other)
-    union <- ncol(base) + ncol(other) - length(al)
-    schema_overlap <- if (union) length(al) / union else 0
-    keys <- .sc_keys(base, other)
-    best <- if (length(keys)) keys[[1]] else NULL
-    if (schema_overlap >= 0.8 && !is.null(best) && best$overlap >= 0.7 && ncol(other) > length(al)) {
-      strategy <- "join-left"; key <- best$key; conf <- 0.75; dedupe <- FALSE
-    } else if (schema_overlap >= 0.8) {
-      strategy <- "append"; key <- NULL; dedupe <- TRUE
-      conf <- if (!is.null(best) && best$overlap >= 0.7) 0.6 else 0.9
-    } else if (!is.null(best) && best$overlap >= 0.5) {
-      strategy <- "join-left"; key <- best$key; conf <- min(0.95, best$score); dedupe <- FALSE
-    } else {
-      strategy <- "append"; key <- NULL; dedupe <- FALSE
-      conf <- if (schema_overlap >= 0.5) 0.5 else 0.25
+sc_suggest_combine <- function(base, ...) {
+  frames <- .sc_frames("sc_suggest_combine", base, list(...))
+  .sc_tool("sc_suggest_combine", list(base = frames[[1]], other = frames[[2]], n = length(frames)), frames[[1]], {
+    rows <- list(); steps <- list()
+    out <- frames[[1]]
+    for (i in seq_along(frames)[-1]) {
+      s <- .sc_suggest2(out, frames[[i]])
+      rows[[length(rows) + 1L]] <- if (length(frames) > 2L) cbind(data.frame(dataset = i), s$row) else s$row
+      steps[[length(steps) + 1L]] <- s$keys
+      if (i < length(frames)) {
+        out <- if (s$row$strategy == "join-left") {
+          .sc_join2(out, frames[[i]], s$row$key, s$row$right_key, "left")$df
+        } else {
+          .sc_append2(out, frames[[i]], isTRUE(s$row$dedupe_exact))$df
+        }
+      }
     }
-    rows <- data.frame(
-      strategy = strategy, key = if (is.null(key)) NA_character_ else key,
-      right_key = if (!is.null(best) && !is.null(key)) best$right_key else NA_character_,
-      confidence = conf, dedupe_exact = dedupe, schema_overlap = schema_overlap, shared_columns = length(al),
-      candidate_keys = paste(vapply(keys, function(k) k$key, character(1)), collapse = ", "),
-      stringsAsFactors = FALSE
-    )
-    t <- sc_table(rows, title = "Combine suggestion", stage = "soft", notes = c(
-      "Append when ≥ 80 % of the columns line up (with exact-duplicate removal); join-left when a ≥ 90 %-unique shared column has ≥ 50 % value overlap. Confidence ≥ 0.7 high, ≥ 0.4 medium."
+    t <- sc_table(do.call(rbind, rows), title = "Combine suggestion", stage = "soft", notes = c(
+      "Append when ≥ 80 % of the columns line up (with exact-duplicate removal); join-left when a ≥ 90 %-unique shared column has ≥ 50 % value overlap. Confidence ≥ 0.7 high, ≥ 0.4 medium.",
+      if (length(frames) > 2L) "Each dataset is compared with the combination of the ones before it."
     ))
-    attr(t, "keys") <- keys
+    attr(t, "keys") <- steps[[1]]
+    attr(t, "steps") <- steps
     t
   })
 }
 
-#' Join a second frame onto a base frame
+# One join step: list(df, key, note).
+.sc_join2 <- function(base, other, key = NULL, right_key = NULL, how = "left") {
+  if (is.null(key) || (length(key) == 1L && is.na(key))) {
+    ks <- .sc_keys(base, other)
+    if (!length(ks)) stop("no shared key column: pass key=<column>", call. = FALSE)
+    key <- ks[[1]]$key; right_key <- ks[[1]]$right_key
+  }
+  if (!key %in% names(base)) stop(sprintf("key %s not in base dataset", key), call. = FALSE)
+  rk <- right_key
+  if (is.null(rk) || (length(rk) == 1L && is.na(rk))) {
+    same <- names(other)[.sc_norm_name(names(other)) == .sc_norm_name(key)]
+    rk <- if (length(same)) same[1] else key
+  }
+  if (!rk %in% names(other)) stop(sprintf("key %s not in second dataset", rk), call. = FALSE)
+  base_set <- .sc_norm_name(names(base))
+  rename <- character()
+  for (c in setdiff(names(other), rk)) {
+    name <- c
+    if (.sc_norm_name(name) %in% base_set) {
+      n <- 2L
+      while (.sc_norm_name(sprintf("%s_%d", c, n)) %in% base_set) n <- n + 1L
+      name <- sprintf("%s_%d", c, n)
+    }
+    base_set <- c(base_set, .sc_norm_name(name))
+    rename[c] <- name
+  }
+  right <- other[setdiff(names(other), rk)]
+  names(right) <- unname(rename[names(right)])
+  rk_vals <- .sc_key_text(other[[rk]])
+  valid <- !is.na(rk_vals)
+  dup_right <- sum(duplicated(rk_vals[valid]))
+  first <- valid & !duplicated(rk_vals)
+  right <- right[first, , drop = FALSE]
+  idx <- match(.sc_key_text(base[[key]]), rk_vals[first])
+  matched <- sum(!is.na(idx))
+  keep <- if (how == "left") seq_len(nrow(base)) else which(!is.na(idx))
+  left <- .sc_plain_df(base)
+  merged <- left[keep, , drop = FALSE]
+  picked <- right[idx[keep], , drop = FALSE]
+  for (c in names(picked)) merged[[c]] <- picked[[c]]
+  rownames(merged) <- NULL
+  renamed <- rename[rename != names(rename)]
+  note <- paste0(
+    sprintf("%s of %s base rows matched; %s unmatched%s; %d duplicate right keys ignored (first wins).",
+            .sc_fmt_n(matched), .sc_fmt_n(nrow(base)), .sc_fmt_n(nrow(base) - matched), if (how == "left") " kept with nulls" else " dropped", dup_right),
+    if (length(renamed)) sprintf(" Renamed: %s.", paste(sprintf("%s→%s", names(renamed), renamed), collapse = ", ")) else ""
+  )
+  list(df = merged, key = key, note = note)
+}
+
+#' Join datasets onto a base dataset
 #'
-#' Joins `other` onto `base` on `key` (inferred when omitted): the key is
-#' matched as text, the first right match wins (a join never multiplies
-#' rows), clashing column names are renamed `_2`, `_3` ...
-#' @param base,other Two data frames.
-#' @param key Key column in `base` (inferred from the shared columns when `NULL`).
-#' @param right_key Key column in `other` (the column with the same name, case-insensitively, when `NULL`).
-#' @param how `"left"` (default) keeps every base row; anything else is an inner join.
-#' @return A `scelo_table`.
+#' Adds the columns of one or more datasets to a base dataset by matching
+#' rows on a key column. The join never multiplies rows: keys are compared
+#' as text, and when an added dataset holds a key more than once its first
+#' row wins. A column whose name is already in use is renamed with `_2`,
+#' `_3` and so on. With several datasets each is joined in turn onto the
+#' result so far.
+#' @param base The data frame whose rows are kept, or all the data frames
+#'   as one list (the first is the base).
+#' @param ... The data frames to join on, in order. Any number.
+#' @param key The key column in `base`. `NULL` (the default) chooses the
+#'   best shared column: nearly unique, values overlapping, a name that
+#'   looks like an identifier preferred. Give a vector to use a different
+#'   key for each added dataset.
+#' @param right_key The key column in the added dataset when it is named
+#'   differently. `NULL` uses the column with the same name as `key`,
+#'   whatever its case.
+#' @param how `"left"` (the default) keeps every base row and leaves the new
+#'   columns `NA` where nothing matched. `"inner"` keeps only the base rows
+#'   that found a match in every added dataset. (`"join"` and `"join-left"`
+#'   mean `"left"`; `"join-inner"` means `"inner"`.)
+#' @return A `scelo_table`: the base rows with the added columns. The notes
+#'   say, for each dataset, how many rows matched, how many did not, how
+#'   many duplicate keys were ignored and which columns were renamed.
 #' @examples
 #' a <- data.frame(policy_id = c("P1", "P2", "P3"), premium = 1:3)
 #' b <- data.frame(Policy_ID = c("P1", "P2", "P2", "P4"), claims = 0:3, premium = 9)
 #' sc_join(a, b)
+#' sc_join(a, b, data.frame(policy_id = c("P1", "P3"), paid = 5:6), key = "policy_id")
 #' @export
-sc_join <- function(base, other, key = NULL, right_key = NULL, how = "left") {
-  .sc_tool("sc_join", list(base = base, other = other, key = key, right_key = right_key, how = how), base, {
-    if (is.null(key)) {
-      ks <- .sc_keys(base, other)
-      if (!length(ks)) stop("no shared key column: pass key=<column>", call. = FALSE)
-      key <- ks[[1]]$key; right_key <- ks[[1]]$right_key
+sc_join <- function(base, ..., key = NULL, right_key = NULL, how = "left") {
+  parts <- .sc_split_legacy(list(...))
+  if (length(parts$legacy)) {   # sc_join(a, b, "policy_id", "Policy_ID", "inner"): the positions before 0.1.3
+    if (length(parts$legacy) > 3L) stop("sc_join takes data frames, then key =, right_key = and how = by name.", call. = FALSE)
+    legacy <- c(parts$legacy, list(key, right_key, how)[-seq_along(parts$legacy)])
+    key <- legacy[[1]]; right_key <- legacy[[2]]; how <- legacy[[3]]
+  }
+  frames <- .sc_frames("sc_join", base, parts$frames)
+  .sc_tool("sc_join", list(base = frames[[1]], other = frames[[2]], n = length(frames), key = key, right_key = right_key, how = how), frames[[1]], {
+    steps <- length(frames) - 1L
+    keys <- .sc_per_step("key", key, steps); rkeys <- .sc_per_step("right_key", right_key, steps); h <- .sc_join_how(how)
+    out <- frames[[1]]; notes <- character(); used <- character()
+    for (i in seq_len(steps)) {
+      r <- .sc_join2(out, frames[[i + 1L]], keys[[i]], rkeys[[i]], h)
+      out <- r$df; used <- c(used, r$key)
+      notes <- c(notes, if (steps == 1L) r$note else sprintf("dataset %d on %s: %s", i + 1L, r$key, r$note))
     }
-    if (!key %in% names(base)) stop(sprintf("key %s not in base dataset", key), call. = FALSE)
-    rk <- right_key
-    if (is.null(rk)) {
-      same <- names(other)[.sc_norm_name(names(other)) == .sc_norm_name(key)]
-      rk <- if (length(same)) same[1] else key
-    }
-    if (!rk %in% names(other)) stop(sprintf("key %s not in second dataset", rk), call. = FALSE)
-    base_set <- .sc_norm_name(names(base))
-    rename <- character()
-    for (c in setdiff(names(other), rk)) {
-      name <- c
-      if (.sc_norm_name(name) %in% base_set) {
-        n <- 2L
-        while (.sc_norm_name(sprintf("%s_%d", c, n)) %in% base_set) n <- n + 1L
-        name <- sprintf("%s_%d", c, n)
-      }
-      base_set <- c(base_set, .sc_norm_name(name))
-      rename[c] <- name
-    }
-    right <- other[setdiff(names(other), rk)]
-    names(right) <- unname(rename[names(right)])
-    rk_vals <- .sc_key_text(other[[rk]])
-    valid <- !is.na(rk_vals)
-    dup_right <- sum(duplicated(rk_vals[valid]))
-    first <- valid & !duplicated(rk_vals)
-    right <- right[first, , drop = FALSE]
-    idx <- match(.sc_key_text(base[[key]]), rk_vals[first])
-    matched <- sum(!is.na(idx))
-    keep <- if (how == "left") seq_len(nrow(base)) else which(!is.na(idx))
-    left <- if (inherits(base, "scelo_table")) sc_df(base) else as.data.frame(base, stringsAsFactors = FALSE)
-    merged <- left[keep, , drop = FALSE]
-    picked <- right[idx[keep], , drop = FALSE]
-    for (c in names(picked)) merged[[c]] <- picked[[c]]
-    rownames(merged) <- NULL
-    renamed <- rename[rename != names(rename)]
-    sc_table(merged, title = sprintf("%s join on %s", how, key), stage = "soft", notes = paste0(
-      sprintf("%s of %s base rows matched; %s unmatched%s; %d duplicate right keys ignored (first wins).",
-              .sc_fmt_n(matched), .sc_fmt_n(nrow(base)), .sc_fmt_n(nrow(base) - matched), if (how == "left") " kept with nulls" else " dropped", dup_right),
-      if (length(renamed)) sprintf(" Renamed: %s.", paste(sprintf("%s→%s", names(renamed), renamed), collapse = ", ")) else ""
-    ))
+    title <- if (steps == 1L) sprintf("%s join on %s", h, used[1]) else sprintf("%s join · %d datasets on %s", h, steps + 1L, paste(unique(used), collapse = ", "))
+    sc_table(out, title = title, stage = "soft", notes = notes)
   })
 }
 
@@ -198,38 +320,62 @@ sc_join <- function(base, other, key = NULL, right_key = NULL, how = "left") {
   out
 }
 
-#' Append one frame below another
+# One append step: list(df, note).
+.sc_append2 <- function(base, other, dedupe = TRUE) {
+  al <- .sc_aliases(base, other)
+  mapped <- .sc_plain_df(other)
+  nm <- names(mapped)
+  nm[match(names(al), nm)] <- unname(al)
+  names(mapped) <- nm
+  new_cols <- setdiff(nm, names(base))
+  out <- .sc_rbind_union(.sc_plain_df(base), mapped, c(names(base), new_cols))
+  n_before <- nrow(out)
+  if (dedupe) {
+    out <- out[!.sc_duplicated_rows(out), , drop = FALSE]
+    rownames(out) <- NULL
+  }
+  note <- if (dedupe) {
+    sprintf("%s rows appended; %d new column(s); %s exact duplicates dropped.", .sc_fmt_n(nrow(other)), length(new_cols), .sc_fmt_n(n_before - nrow(out)))
+  } else {
+    sprintf("%s rows appended; %d new column(s).", .sc_fmt_n(nrow(other)), length(new_cols))
+  }
+  list(df = out, note = note)
+}
+
+#' Append datasets below a base dataset
 #'
-#' Columns are matched case-insensitively and the union is kept (base order
-#' first); exact duplicates are dropped when `dedupe`. `sc_stack()` is an
-#' alias.
-#' @param base,other Two data frames.
-#' @param dedupe Drop exact duplicate rows after appending.
-#' @return A `scelo_table`.
+#' Stacks one or more datasets below a base dataset, lining the columns up
+#' by name. Column names are matched whatever their case or surrounding
+#' spaces. Every column of every dataset is kept: the base's columns first,
+#' in its order, then any new ones, `NA` where a dataset did not have them.
+#' `sc_stack()` is another name for this function.
+#' @param base The first data frame, or all of them as one list.
+#' @param ... The data frames to add below it, in order. Any number.
+#' @param dedupe `TRUE` (the default) drops rows that are exact duplicates
+#'   of an earlier row, in every column. `FALSE` keeps every row.
+#' @return A `scelo_table` of all the rows. The notes say, for each added
+#'   dataset, how many rows and new columns it brought and how many
+#'   duplicates were dropped.
 #' @examples
 #' a <- data.frame(policy_id = c("P1", "P2", "P3"), premium = 1:3)
 #' sc_append(a, data.frame(policy_id = c("P1", "P2", "P3"), premium = c(1, 2, 5)))
+#' sc_append(list(a, a, a), dedupe = FALSE)
 #' @export
-sc_append <- function(base, other, dedupe = TRUE) {
-  .sc_tool("sc_append", list(base = base, other = other, dedupe = dedupe), base, {
-    al <- .sc_aliases(base, other)
-    mapped <- if (inherits(other, "scelo_table")) sc_df(other) else as.data.frame(other, stringsAsFactors = FALSE)
-    nm <- names(mapped)
-    nm[match(names(al), nm)] <- unname(al)
-    names(mapped) <- nm
-    new_cols <- setdiff(nm, names(base))
-    left <- if (inherits(base, "scelo_table")) sc_df(base) else as.data.frame(base, stringsAsFactors = FALSE)
-    out <- .sc_rbind_union(left, mapped, c(names(base), new_cols))
-    n_before <- nrow(out)
-    if (dedupe) {
-      out <- out[!.sc_duplicated_rows(out), , drop = FALSE]
-      rownames(out) <- NULL
+sc_append <- function(base, ..., dedupe = TRUE) {
+  parts <- .sc_split_legacy(list(...))
+  if (length(parts$legacy)) {   # sc_append(a, b, FALSE): the position before 0.1.3
+    if (length(parts$legacy) != 1L || !is.logical(parts$legacy[[1]])) stop("sc_append takes data frames, then dedupe = TRUE or FALSE by name.", call. = FALSE)
+    dedupe <- isTRUE(parts$legacy[[1]])
+  }
+  frames <- .sc_frames("sc_append", base, parts$frames)
+  .sc_tool("sc_append", list(base = frames[[1]], other = frames[[2]], n = length(frames), dedupe = dedupe), frames[[1]], {
+    out <- frames[[1]]; notes <- character()
+    for (i in seq_along(frames)[-1]) {
+      r <- .sc_append2(out, frames[[i]], dedupe)
+      out <- r$df
+      notes <- c(notes, if (length(frames) == 2L) r$note else sprintf("dataset %d: %s", i, r$note))
     }
-    sc_table(out, title = "append", stage = "soft", notes = if (dedupe) {
-      sprintf("%s rows appended; %d new column(s); %s exact duplicates dropped.", .sc_fmt_n(nrow(other)), length(new_cols), .sc_fmt_n(n_before - nrow(out)))
-    } else {
-      sprintf("%s rows appended; %d new column(s).", .sc_fmt_n(nrow(other)), length(new_cols))
-    })
+    sc_table(out, title = if (length(frames) == 2L) "append" else sprintf("append · %d datasets", length(frames)), stage = "soft", notes = notes)
   })
 }
 
@@ -237,61 +383,112 @@ sc_append <- function(base, other, dedupe = TRUE) {
 #' @export
 sc_stack <- sc_append
 
-#' Combine datasets the way the IDE does
+#' Combine datasets into one
 #'
-#' Each step is suggested (append or join-left, see [sc_suggest_combine()])
-#' unless `how` / `key` force it.
-#' @param base The first data frame.
-#' @param ... Further data frames, combined one at a time.
-#' @param key Join key to force.
-#' @param how `"append"`, `"join"` / `"join-left"` / `"left"`, `"inner"` /
-#'   `"join-inner"`, or `NULL` to let each step be suggested.
-#' @return A `scelo_table` whose notes record each step.
+#' Combines two or more datasets, choosing for each whether to append its
+#' rows or join its columns. Datasets are added one at a time to the result
+#' so far. Unless `how` says otherwise, each step does what
+#' [sc_suggest_combine()] proposes: append when the columns line up, join
+#' on a shared key when one exists. The notes record every step and how
+#' confident the choice was.
+#' @param base The first data frame, or all of them as one list.
+#' @param ... The data frames to add, in order. Any number.
+#' @param key The key column for the joins. `NULL` lets each join pick its
+#'   own (see [sc_join()]). A vector gives one key per added dataset.
+#' @param how What to do at each step. `NULL` (the default) chooses each
+#'   step from the data. One value applies to every step; a vector gives one
+#'   per added dataset. `"append"` stacks the rows below, dropping exact
+#'   duplicates. `"join"`, `"join-left"` or `"left"` joins on the key and
+#'   keeps every row of the result so far. `"inner"` or `"join-inner"` joins
+#'   and keeps only the rows that found a match. `"auto"` chooses from the
+#'   data, for use inside a vector.
+#' @return A `scelo_table`: the combined dataset, with one or two notes per
+#'   step.
 #' @examples
 #' a <- data.frame(policy_id = c("P1", "P2", "P3"), premium = 1:3)
 #' sc_combine(a, data.frame(policy_id = c("P1", "P2", "P3"), premium = c(1, 2, 5)))
+#' sc_combine(list(a, a, a), how = "append")
 #' @export
 sc_combine <- function(base, ..., key = NULL, how = NULL) {
-  others <- list(...)
-  .sc_tool("sc_combine", list(base = base, n = length(others), key = key, how = how), base, {
-    out <- base
+  frames <- .sc_frames("sc_combine", base, list(...))
+  others <- frames[-1]
+  .sc_tool("sc_combine", list(base = frames[[1]], n = length(others), key = key, how = how), frames[[1]], {
+    steps <- length(others)
+    hows <- .sc_per_step("how", how, steps); keys <- .sc_per_step("key", key, steps)
+    out <- frames[[1]]
     notes <- character()
-    for (other in others) {
-      if (identical(how, "append")) {
+    for (i in seq_len(steps)) {
+      other <- others[[i]]
+      h <- if (is.null(hows[[i]]) || is.na(hows[[i]])) NULL else tolower(trimws(as.character(hows[[i]])))
+      k <- if (is.null(keys[[i]]) || is.na(keys[[i]])) NULL else keys[[i]]
+      forced <- !is.null(h) && !h %in% c("auto", "suggest")
+      if (identical(h, "append")) {
         step <- sc_append(out, other)
-      } else if (!is.null(how) && how %in% c("join", "join-left", "left")) {
-        step <- sc_join(out, other, key)
-      } else if (!is.null(how) && how %in% c("inner", "join-inner")) {
-        step <- sc_join(out, other, key, how = "inner")
-      } else {
+      } else if (forced && h %in% .SC_JOIN_LEFT) {
+        step <- sc_join(out, other, key = k)
+      } else if (forced && h %in% .SC_JOIN_INNER) {
+        step <- sc_join(out, other, key = k, how = "inner")
+      } else if (!forced) {
         s <- sc_suggest_combine(out, other)
-        step <- if (s$strategy == "join-left") sc_join(out, other, s$key, s$right_key) else sc_append(out, other, dedupe = isTRUE(s$dedupe_exact))
+        step <- if (s$strategy == "join-left") {
+          if (is.null(k)) sc_join(out, other, key = s$key, right_key = s$right_key) else sc_join(out, other, key = k)
+        } else {
+          sc_append(out, other, dedupe = isTRUE(s$dedupe_exact))
+        }
         notes <- c(notes, sprintf("%s (confidence %.2f)", s$strategy, s$confidence))
+      } else {
+        stop(sprintf("how = \"%s\" is not a way to combine: use \"append\", \"join\" (left join), \"inner\", or leave it out to let each step be chosen from the data.", hows[[i]]), call. = FALSE)
       }
       notes <- c(notes, sc_notes(step))
       out <- step
     }
-    plain <- if (inherits(out, "scelo_table")) sc_df(out) else as.data.frame(out, stringsAsFactors = FALSE)
-    sc_table(plain, title = sprintf("combine · %d datasets", length(others) + 1L), stage = "soft", notes = notes)
+    sc_table(.sc_plain_df(out), title = sprintf("combine · %d datasets", steps + 1L), stage = "soft", notes = notes)
   })
 }
 
-#' Cells that differ between two frames
+#' List the cells in which two versions of a dataset differ
 #'
-#' Rows are aligned on `key` (or by position) and the shared columns
-#' compared: numeric columns within `tol`, everything else as text; `NA`
-#' against `NA` is not a difference.
-#' @param a,b Two data frames.
-#' @param key Column to align on (`NULL`: by position, the key is then the row number).
-#' @param tol Absolute tolerance for numeric columns.
-#' @return A `scelo_table` with `key`, `column`, `a`, `b`, `delta`.
+#' Lists the cells in which two data frames differ, for example a dataset
+#' before and after a change. The rows of the two are paired, by a key column
+#' or by position, and every column the two share is compared cell by cell.
+#' Numeric columns differ when the gap is larger than `tol`; all other columns
+#' are compared as text. A cell missing in both is not a difference; a cell
+#' missing in one only is. Rows and columns that only one data frame has are
+#' not compared, only counted in the note.
+#' @param a The first version, a data frame.
+#' @param b The second version, a data frame.
+#' @param key Name of the column that identifies a row in both (a policy or
+#'   claim number). Rows are paired on equal values of it, so the row order may
+#'   differ. It must hold each value once in each of the two: a repeated value is
+#'   refused, because its rows could not be paired. Left `NULL`:
+#'   rows are paired by position, the first with the first.
+#' @param tol The largest gap between two numbers that still counts as equal.
+#'   The default, 0, reports every difference, however small; use, say, 0.005
+#'   to ignore rounding in cents.
+#' @return A `scelo_table` with one row per differing cell and the columns
+#'   * `key`: the row's value of `key` (as text), or its row number when no key
+#'     was given;
+#'   * `column`: the column the cell is in;
+#'   * `a` and `b`: the two values (as text unless every differing cell is a
+#'     number);
+#'   * `delta`: `a` minus `b` for numeric columns, `NA` for the others.
+#'
+#'   The title gives the number of differing cells. The note gives the number
+#'   of rows paired, the rows only in `a` and only in `b`, and the columns only
+#'   one of them has.
 #' @examples
-#' a <- data.frame(policy_id = c("P1", "P2", "P3"), premium = 1:3)
-#' sc_diff(a, data.frame(policy_id = c("P1", "P2", "P3"), premium = c(1, 2, 5)), key = "policy_id")
+#' a <- data.frame(id = c(1, 2, 3), paid = c(100, 200, 300))
+#' b <- data.frame(id = c(1, 2, 4), paid = c(100, 250, 300))
+#' sc_diff(a, b, key = "id")
+#' nrow(sc_diff(a, b, key = "id", tol = 60))
 #' @export
 sc_diff <- function(a, b, key = NULL, tol = 0) {
   if (!is.null(key)) {
     ka <- as.character(a[[key]]); kb <- as.character(b[[key]])
+    for (side in c("a", "b")) {
+      k <- if (side == "a") ka else kb
+      if (anyDuplicated(k)) stop(sprintf("diff pairs rows by `%s`, so each value may occur once: '%s' occurs more than once in %s", key, k[anyDuplicated(k)], side), call. = FALSE)
+    }
     common <- ka[ka %in% kb]
     ia <- match(common, ka); ib <- match(common, kb)
     only_a_rows <- sum(!ka %in% kb); only_b_rows <- sum(!kb %in% ka)
@@ -336,16 +533,26 @@ sc_diff <- function(a, b, key = NULL, tol = 0) {
   ))
 }
 
-#' Do two results tie out?
+#' Check that two results agree
 #'
-#' `TRUE` when two numbers, vectors or frames agree within `tol` (absolute,
-#' or relative with `rel = TRUE`); non-numeric cells must match as text.
-#' @param a,b Numbers, vectors or data frames.
-#' @param tol Tolerance.
-#' @param rel Relative tolerance (`tol` times the larger magnitude).
-#' @return A logical scalar.
+#' Checks that two results agree to within a tolerance: two numbers, two
+#' vectors or two whole data frames. Use it to confirm that a figure computed
+#' two ways, or in two tools, is the same. Data frames and vectors are compared
+#' cell by cell in the order given: the first row with the first row, the first
+#' column with the first column. Row names and column names are not looked at.
+#' Cells that are numbers on both sides must be within the tolerance; all other
+#' cells (text, or missing on either side) must read the same as text.
+#' @param a The first result: a number, a vector or a data frame.
+#' @param b The second result. When the two do not have the same number of rows
+#'   and columns the answer is `FALSE`.
+#' @param tol The largest gap that still counts as agreement.
+#' @param rel How `tol` is read. `FALSE` (the default): as an absolute gap, |a
+#'   - b| at most `tol`. `TRUE`: as a share of the larger of the two figures,
+#'   |a - b| at most `tol` times max(|a|, |b|), so 0.01 means within 1 %.
+#' @return `TRUE` when every cell agrees, `FALSE` otherwise.
 #' @examples
-#' sc_tieout(1, 1 + 1e-9)
+#' sc_tieout(100, 100.0000001)
+#' sc_tieout(100, 101, tol = 0.02, rel = TRUE)
 #' sc_tieout(data.frame(x = 1:3), data.frame(x = c(1, 2, 5)))
 #' @export
 sc_tieout <- function(a, b, tol = 1e-6, rel = FALSE) {

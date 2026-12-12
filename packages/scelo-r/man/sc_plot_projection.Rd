@@ -2,21 +2,29 @@
 % Please edit documentation in R/viz.R
 \name{sc_plot_projection}
 \alias{sc_plot_projection}
-\title{Three small multiples of a BasicTerm projection}
+\title{Three charts of a term-life projection}
 \usage{
 sc_plot_projection(table, title = NULL)
 }
 \arguments{
-\item{table}{A \code{\link[=sc_basicterm]{sc_basicterm()}} table.}
+\item{table}{What \code{\link[=sc_basicterm]{sc_basicterm()}} returned: one row per month with
+\code{month}, \code{premiums}, \code{claims}, \code{expenses}, \code{pv_net_cf} and, for the
+third chart, \code{inforce_policies}.}
 
-\item{title}{Chart title.}
+\item{title}{The title above the three charts. \code{NULL}: the table's own
+title.}
 }
 \value{
-The annual table, invisibly.
+The annual cash-flow table, invisibly.
 }
 \description{
-Annual cash flows (premiums, claims, expenses), the cumulative PV of net
-cash flow, and the policies in force.
+Draws a term-life projection as three charts: yearly cash flows, the
+running present value of profit, and policies in force. The first chart
+shows premiums, claims and expenses per projection year. The second
+accumulates the present value (PV) of net cash flow month by month, marks
+the break-even month when there is one, and labels where it ends: a
+negative end value means the business loses money on this basis. The
+third shows the number of policies still in force.
 }
 \examples{
 sc_plot_projection(sc_basicterm(sc_sample("lifelib-mp")))

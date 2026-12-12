@@ -11,11 +11,16 @@ band, chroma floor, colour-vision-deficiency separation, contrast) on white
 and on the IDE's cream; ``SERIES[:3]`` also pass every pairwise check, so
 small multiples and scatter plots stop at three hues. matplotlib is an
 optional dependency: ``pip install matplotlib``.
+
+Every ``plot_*`` function takes the table a scelo function returned (or any
+frame with the same columns) and returns the figure; in a notebook the
+figure shows itself, in a script call ``sc.save_figure(fig, "name.png")``.
 """
 
 from __future__ import annotations
 
 import math
+import os
 from typing import Any, Dict, List, Optional, Sequence, Tuple, Union
 
 import numpy as np
@@ -43,7 +48,19 @@ SEQUENTIAL: List[str] = PALETTE["sequential"]
 
 
 def palette() -> Dict[str, Any]:
-    """The chart palette (copy): surface, ink tokens, the categorical series order, the sequential ramp."""
+    """Return the colours the scelo charts use, for figures of your own that must sit beside them.
+
+    Returns
+    -------
+    dict
+        ``surface`` (background), ``ink`` and ``ink_2`` (text), ``grid``,
+        ``axis``, ``muted`` (a de-emphasised series), ``series`` (five
+        colours for different series, in the order to use them; only the
+        first three are safely told apart by every reader), ``series_dark``
+        (the same for dark backgrounds), ``sequential`` (one colour in five
+        steps, light to dark, for ordered data) and ``diverging`` (low,
+        middle, high). A copy: changing it does not change the charts.
+    """
     return {k: (list(v) if isinstance(v, list) else v) for k, v in PALETTE.items()}
 
 
@@ -57,6 +74,38 @@ def _mpl():
 
 
 _FIG_CLASS = None
+_LAST_RESORT_MISSING: Optional[bool] = None
+
+
+def _last_resort_font() -> str:
+    """Where matplotlib keeps its last-resort font."""
+    matplotlib, _ = _mpl()
+    return os.path.join(matplotlib.get_data_path(), "fonts", "ttf", "LastResortHE-Regular.ttf")
+
+
+def _font_guard() -> None:
+    """Keep a damaged matplotlib install from stopping every chart.
+
+    matplotlib 3.11 adds a bundled "last resort" font to every text lookup.
+    Where that one file is missing or unreadable (installs inside OneDrive
+    or other synced folders, antivirus quarantine, long Windows paths) each
+    draw fails with FileNotFoundError for LastResortHE-Regular.ttf. The font
+    only matters for characters no other font has, so switch the lookup off
+    when the file cannot be opened.
+    """
+    global _LAST_RESORT_MISSING
+    matplotlib, _ = _mpl()
+    if "font.enable_last_resort" not in matplotlib.rcParams:
+        return
+    if _LAST_RESORT_MISSING is None:
+        try:
+            with open(_last_resort_font(), "rb") as fh:
+                fh.read(4)
+            _LAST_RESORT_MISSING = False
+        except OSError:
+            _LAST_RESORT_MISSING = True
+    if _LAST_RESORT_MISSING and matplotlib.rcParams["font.enable_last_resort"]:
+        matplotlib.rcParams["font.enable_last_resort"] = False
 
 
 def _figure_class():
@@ -81,6 +130,7 @@ def _figure_class():
 
 def _figure(w: float = 8.0, h: float = 4.0, rows: int = 1, cols: int = 1, **kw: Any):
     Figure = _figure_class()
+    _font_guard()
     fig = Figure(figsize=(w, h), dpi=110, facecolor=PALETTE["surface"], layout="constrained")
     axes = fig.subplots(rows, cols, **kw)
     for ax in (np.atleast_1d(axes).ravel() if rows * cols > 1 else [axes]):
@@ -139,9 +189,46 @@ def _legend(ax, **kw: Any) -> None:
 def plot_bars(values: Union[pd.Series, pd.DataFrame], x: Optional[str] = None, y: Optional[str] = None, *, title: Optional[str] = None,
               subtitle: Optional[str] = None, horizontal: bool = True, sort: bool = True, highlight: Optional[Sequence[Any]] = None,
               label: bool = True, fmt: int = 0, xlabel: Optional[str] = None, figsize: Tuple[float, float] = (8, 4)):
-    """One-series bar chart (magnitude by category): thin bars in one hue, values at the tips, optional ``highlight`` of a few categories.
+    """Draw a bar chart of one number per category, with the value written at the end of each bar.
 
-    ``values`` is a Series (index = category) or a DataFrame with ``x`` and ``y``.
+    Parameters
+    ----------
+    values : Series or DataFrame
+        A Series whose index holds the categories, or a DataFrame, in which
+        case ``x`` and ``y`` name the columns.
+    x : str, optional
+        The category column, when ``values`` is a DataFrame.
+    y : str, optional
+        The number column, when ``values`` is a DataFrame.
+    title : str, optional
+        The chart title.
+    subtitle : str, optional
+        A smaller line under the title.
+    horizontal : bool, default True
+        ``True`` draws horizontal bars (best for long category names).
+        ``False`` draws columns.
+    sort : bool, default True
+        Order the bars by value. ``False`` keeps the order of the data.
+    highlight : list, optional
+        Categories to draw in colour; every other bar is greyed.
+    label : bool, default True
+        Write each value at its bar (only when there are 30 bars or fewer).
+    fmt : int, default 0
+        Decimal places for those values.
+    xlabel : str, optional
+        A label for the value axis.
+    figsize : (float, float), default (8, 4)
+        Width and height in inches. A horizontal chart grows taller with
+        the number of bars.
+
+    Returns
+    -------
+    matplotlib.figure.Figure
+        The chart.
+
+    Examples
+    --------
+    >>> sc.plot_bars(sc.tab(sc.sample("claims"), "line")["count"], title="Policies by line")
     """
     s = values if isinstance(values, pd.Series) else values.set_index(x)[y]
     s = pd.to_numeric(s, errors="coerce").dropna()
@@ -181,10 +268,42 @@ def plot_bars(values: Union[pd.Series, pd.DataFrame], x: Optional[str] = None, y
 
 def plot_rates(df: pd.DataFrame, by: str, event: str, *, exposure: Optional[str] = None, title: Optional[str] = None, ci: bool = True,
                min_n: int = 1, figsize: Tuple[float, float] = (8, 4)):
-    """Event rate by group (lapse rate by country, by MBTI …): sorted bars in one hue with a 95 % interval and n in the tick label.
+    """Draw how often an event happens in each group, for example the lapse rate by province, with a 95 % interval on every bar.
 
-    ``event`` is a 0/1 column (or a count), ``exposure`` an optional exposure
-    column (rate per unit of exposure); otherwise the rate is per policy.
+    The rate of a group is its events divided by its exposure (or by its
+    number of rows when no exposure is given). The interval treats the
+    events as Poisson counts. A vertical line marks the rate of all groups
+    together, and each label carries the group's row count.
+
+    Parameters
+    ----------
+    df : DataFrame
+        One row per policy, claim or other unit.
+    by : str
+        The column to group by.
+    event : str
+        The event column: 0 / 1 for whether it happened, or a count.
+    exposure : str, optional
+        A column of exposure (policy-years, say). The rate is then per unit
+        of exposure. Left out, the rate is per row.
+    title : str, optional
+        The chart title. Left out, "<event> rate by <by>".
+    ci : bool, default True
+        Draw the 95 % interval.
+    min_n : int, default 1
+        Leave out groups with fewer rows than this.
+    figsize : (float, float), default (8, 4)
+        Width and height in inches; the chart grows taller with the number
+        of groups.
+
+    Returns
+    -------
+    matplotlib.figure.Figure
+        The chart.
+
+    Examples
+    --------
+    >>> sc.plot_rates(sc.sample("claims"), "line", "settled")
     """
     e = pd.to_numeric(df[event], errors="coerce").fillna(0)
     w = pd.to_numeric(df[exposure], errors="coerce").fillna(0) if exposure else pd.Series(1.0, index=df.index)
@@ -217,10 +336,31 @@ def plot_rates(df: pd.DataFrame, by: str, event: str, *, exposure: Optional[str]
 # ── GLM ──────────────────────────────────────────────────────────────────
 
 def plot_relativities(model: Any, *, title: Optional[str] = None, log: bool = True, figsize: Optional[Tuple[float, float]] = None):
-    """Forest plot of a log-link GLM's relativities: one panel per factor, dots at exp(β) with 95 % intervals, the base level hollow at 1.
+    """Draw the relativities of a fitted pricing model: how many times higher or lower each level is than its base level.
 
-    Levels sort by relativity inside each panel; the x-axis is log-scaled so
-    0.5× and 2× sit symmetrically around the reference line.
+    A relativity is exp(coefficient) of a generalised linear model (GLM)
+    with a log link: 1.25 means 25 % above the base level, 0.8 means 20 %
+    below. There is one panel per rating factor, a dot for each level with
+    its 95 % interval, and a hollow dot at 1 for the base level. Levels are
+    ordered by relativity.
+
+    Parameters
+    ----------
+    model : GLM result
+        What ``sc.glm`` returned.
+    title : str, optional
+        The chart title. Left out, "Relativities" and the model formula.
+    log : bool, default True
+        Use a logarithmic axis, so that half (0.5×) and double (2×) sit the
+        same distance either side of 1. ``False`` uses a plain axis.
+    figsize : (float, float), optional
+        Width and height in inches. Left out, sized to the number of
+        levels.
+
+    Returns
+    -------
+    matplotlib.figure.Figure
+        The chart.
     """
     coef = model.coef.set_index("term")
     terms = list(model.terms)
@@ -269,7 +409,35 @@ def plot_relativities(model: Any, *, title: Optional[str] = None, log: bool = Tr
 # ── projection / SCR / CSM ────────────────────────────────────────────────
 
 def plot_projection(table: pd.DataFrame, *, title: Optional[str] = None, figsize: Tuple[float, float] = (11, 3.6)):
-    """Three small multiples of a BasicTerm projection: annual cash flows (premiums, claims, expenses), cumulative PV of net cash flow, policies in force."""
+    """Draw a term-life projection as three charts: yearly cash flows, the running present value of profit, and policies in force.
+
+    The first chart shows premiums, claims and expenses per projection
+    year. The second accumulates the present value (PV) of net cash flow
+    month by month, marks the break-even month when there is one, and
+    labels where it ends: a negative end value means the business loses
+    money on this basis. The third shows the number of policies still in
+    force.
+
+    Parameters
+    ----------
+    table : Table or DataFrame
+        What ``sc.basicterm`` returned: one row per month with ``month``,
+        ``premiums``, ``claims``, ``expenses``, ``pv_net_cf`` and, for the
+        third chart, ``inforce_policies``.
+    title : str, optional
+        The title above the three charts. Left out, the table's own title.
+    figsize : (float, float), default (11, 3.6)
+        Width and height in inches.
+
+    Returns
+    -------
+    matplotlib.figure.Figure
+        The three charts side by side.
+
+    Examples
+    --------
+    >>> sc.plot_projection(sc.basicterm(sc.sample("lifelib-mp")))
+    """
     t = pd.DataFrame(table)
     yr = (t["month"] // 12) + 1
     annual = t.groupby(yr)[["premiums", "claims", "expenses"]].sum()
@@ -295,7 +463,7 @@ def plot_projection(table: pd.DataFrame, *, title: Optional[str] = None, figsize
     ax.margins(x=0.15)
     _thousands(ax, "y")
     ax.set_xlabel("projection year", fontsize=8.5)
-    _title(ax, "Cumulative PV of net cash flow")
+    _title(ax, "Cumulative present value of net cash flow")
     ax = axes[2]
     if "inforce_policies" in t.columns:
         ax.plot(t["month"] / 12, t["inforce_policies"], color=SERIES[0], linewidth=2)
@@ -310,7 +478,33 @@ def plot_projection(table: pd.DataFrame, *, title: Optional[str] = None, figsize
 
 
 def plot_scr(table: pd.DataFrame, *, title: Optional[str] = None, figsize: Tuple[float, float] = (8, 3.8)):
-    """The SCR build-up: sub-risk charges as bars in one hue, the undiversified sum and the diversified SCR in ink, diversification labelled."""
+    """Draw how a solvency capital requirement (SCR) is built up from the charge for each risk.
+
+    One bar per risk charge (mortality, lapse, expense and so on), then the
+    plain sum of the charges and the SCR after diversification, which is
+    lower because the risks do not all strike together. The subtitle gives
+    the diversification benefit.
+
+    Parameters
+    ----------
+    table : Table or DataFrame
+        What ``sc.scr_life`` or ``sc.aggregate_scr`` returned: indexed by
+        risk, with a ``charge`` column and the rows ``sum`` and ``SCR``.
+    title : str, optional
+        The chart title. Left out, the table's own title.
+    figsize : (float, float), default (8, 3.8)
+        Width and height in inches; the chart grows taller with the number
+        of risks.
+
+    Returns
+    -------
+    matplotlib.figure.Figure
+        The chart.
+
+    Examples
+    --------
+    >>> sc.plot_scr(sc.scr_life(sc.sample("lifelib-mp")))
+    """
     t = pd.DataFrame(table)
     modules = t.drop(index=[i for i in ("sum", "SCR", "diversification") if i in t.index], errors="ignore")
     modules = modules[modules["charge"] > 0].sort_values("charge")
@@ -336,27 +530,86 @@ def plot_scr(table: pd.DataFrame, *, title: Optional[str] = None, figsize: Tuple
     return fig
 
 
+def _zero_axis(ax) -> None:
+    """An axis with nothing to show: one tick at 0 in place of matplotlib's "0, 0, -0, -0" for a flat range."""
+    ax.set_ylim(0, 1)
+    ax.set_yticks([0])
+
+
 def plot_csm(table: pd.DataFrame, *, title: Optional[str] = None, figsize: Tuple[float, float] = (9, 3.4)):
-    """IFRS 17 CSM roll-forward: the closing balance by year (line) beside the yearly release (columns), same x-axis."""
+    """Draw how a contractual service margin (CSM) runs off: its balance at each year end, and the amount released to profit each year.
+
+    The CSM is the unearned profit of a group of insurance contracts under
+    IFRS 17. It is set up when the contracts are first recognised and
+    released to profit or loss as cover is provided. The left chart is the
+    closing balance by year, starting from the CSM at issue; the right
+    chart is each year's release.
+
+    A group whose premiums do not cover its claims, expenses and risk
+    adjustment is onerous: it has no CSM, only a loss component recognised
+    at once. Then there is nothing to run off, and the figure says so, with
+    the loss component and the present values behind it, in place of two
+    empty charts. (The bundled ``lifelib-mp`` sample is onerous on the
+    default illustrative assumptions.)
+
+    Parameters
+    ----------
+    table : Table or DataFrame
+        What ``sc.csm`` returned: one row per year with ``year``,
+        ``csm_open``, ``release`` and ``csm_close``.
+    title : str, optional
+        The title above the charts. Left out, the table's own title.
+    figsize : (float, float), default (9, 3.4)
+        Width and height in inches.
+
+    Returns
+    -------
+    matplotlib.figure.Figure
+        The two charts side by side.
+
+    Examples
+    --------
+    >>> mp = sc.sample("lifelib-mp")
+    >>> sc.plot_csm(sc.csm(mp, sc.BasicTermAssumptions(premium_mult=3), ra=0.05))
+    """
     t = pd.DataFrame(table)
     fig, axes = _figure(figsize[0], figsize[1], rows=1, cols=2, sharex=True)
-    ax = axes[0]
     yrs = np.concatenate([[t["year"].iloc[0] - 1], t["year"].to_numpy()])
-    bal = np.concatenate([[t["csm_open"].iloc[0]], t["csm_close"].to_numpy()])
+    bal = np.concatenate([[t["csm_open"].iloc[0]], t["csm_close"].to_numpy()]).astype(float)
+    release = t["release"].to_numpy(dtype=float)
+    none = not (np.nanmax(np.abs(bal)) > 0 or np.nanmax(np.abs(release)) > 0)
+    ax = axes[0]
     ax.plot(yrs, bal, color=SERIES[0], linewidth=2)
     ax.fill_between(yrs, 0, bal, color=SERIES[0], alpha=0.10, linewidth=0)
-    ax.plot([yrs[0]], [bal[0]], "o", color=SERIES[0], markersize=7, markeredgecolor=PALETTE["surface"], markeredgewidth=1.5)
-    ax.text(yrs[0], bal[0], f"  CSM₀ {_fmt(bal[0])}", fontsize=8, color=PALETTE["ink_2"], va="center")
-    _thousands(ax, "y")
-    ax.set_ylim(bottom=0)
+    if none:
+        _zero_axis(ax)
+    else:
+        ax.plot([yrs[0]], [bal[0]], "o", color=SERIES[0], markersize=7, markeredgecolor=PALETTE["surface"], markeredgewidth=1.5)
+        ax.text(yrs[0], bal[0], f"  CSM at issue {_fmt(bal[0])}", fontsize=8, color=PALETTE["ink_2"], va="center")
+        _thousands(ax, "y")
+        ax.set_ylim(bottom=0)
     ax.set_xlabel("year", fontsize=8.5)
-    _title(ax, "CSM balance (closing)")
+    _title(ax, "CSM balance at year end")
     ax = axes[1]
     slot_px = figsize[0] / 2 * 0.82 * 110 / max(len(t), 1)
-    ax.bar(t["year"], t["release"], color=SERIES[0], width=min(0.7, 32 / slot_px), edgecolor=PALETTE["surface"], linewidth=1.2)
-    _thousands(ax, "y")
+    ax.bar(t["year"], release, color=SERIES[0], width=min(0.7, 32 / slot_px), edgecolor=PALETTE["surface"], linewidth=1.2)
+    if none:
+        _zero_axis(ax)
+    else:
+        _thousands(ax, "y")
     ax.set_xlabel("year", fontsize=8.5)
-    _title(ax, "Release to P&L (coverage units)")
+    _title(ax, "CSM released to profit or loss each year")
+    if none:
+        attrs = getattr(table, "attrs", {}) or {}
+        loss, pv, ra = attrs.get("loss_component"), attrs.get("pv") or {}, attrs.get("ra") or 0.0
+        lines = ["No contractual service margin (CSM) to run off: the balance is 0 in every year."]
+        if loss:
+            lines = ["No contractual service margin (CSM): these contracts are onerous at initial recognition.",
+                     f"Loss component {loss:,.0f}, recognised in profit or loss at once."]
+            if all(k in pv for k in ("premiums", "claims", "expenses")):
+                lines.append(f"PV premiums {pv['premiums']:,.0f} do not cover PV claims {pv['claims']:,.0f} + PV expenses {pv['expenses']:,.0f}" + (f" + risk adjustment {ra:,.0f}." if ra else "."))
+        fig.text(0.5, 0.52, "\n".join(lines), ha="center", va="center", fontsize=9, color=PALETTE["ink"], linespacing=1.6,
+                 bbox={"boxstyle": "round,pad=0.7", "facecolor": PALETTE["surface"], "edgecolor": PALETTE["axis"], "linewidth": 0.8})
     fig.suptitle(title or getattr(table, "title", None) or "IFRS 17 CSM", x=0.01, ha="left", fontsize=11, fontweight="bold", color=PALETTE["ink"])
     return fig
 
@@ -365,7 +618,36 @@ def plot_csm(table: pd.DataFrame, *, title: Optional[str] = None, figsize: Tuple
 
 def plot_lines(df: pd.DataFrame, x: str, ys: Sequence[str], *, title: Optional[str] = None, subtitle: Optional[str] = None, labels: bool = True,
                figsize: Tuple[float, float] = (8, 4)):
-    """Up to five series over x as 2 px lines in the fixed categorical order, end-labelled, with a legend."""
+    """Draw up to five columns as lines against one x column, each labelled at its end.
+
+    Parameters
+    ----------
+    df : DataFrame
+        The data.
+    x : str
+        The column for the horizontal axis (years, tenors, ages).
+    ys : list of str
+        The columns to draw, at most five. More than five colours cannot be
+        told apart reliably, so a longer list is refused: draw the rest in
+        a second chart.
+    title : str, optional
+        The chart title.
+    subtitle : str, optional
+        A smaller line under the title.
+    labels : bool, default True
+        Write each column's name at the end of its line.
+    figsize : (float, float), default (8, 4)
+        Width and height in inches.
+
+    Returns
+    -------
+    matplotlib.figure.Figure
+        The chart.
+
+    Examples
+    --------
+    >>> sc.plot_lines(sc.discount_curve(0.04, max_tenor=20), "tenor", ["discount factor", "1y forward"])
+    """
     if len(ys) > 5:
         raise ValueError("plot_lines takes at most five series; fold the rest or use small multiples")
     fig, ax = _figure(*figsize)
@@ -382,7 +664,32 @@ def plot_lines(df: pd.DataFrame, x: str, ys: Sequence[str], *, title: Optional[s
 
 
 def plot_triangle(tri: pd.DataFrame, *, title: Optional[str] = None, figsize: Tuple[float, float] = (8, 4)):
-    """Development curves of a cumulative triangle, one line per origin in the one-hue ordinal ramp (oldest light, latest dark), first and last labelled."""
+    """Draw a claims triangle as development curves: one line per origin period, showing how its claims grow with age.
+
+    Each line follows one origin period (accident or underwriting year)
+    across the development periods. Older origins are drawn light and the
+    latest dark; the first and last are labelled.
+
+    Parameters
+    ----------
+    tri : DataFrame
+        A cumulative triangle as ``sc.triangle`` returns it: one row per
+        origin, one column per development period, empty where not yet
+        developed.
+    title : str, optional
+        The chart title. Left out, the triangle's own title.
+    figsize : (float, float), default (8, 4)
+        Width and height in inches.
+
+    Returns
+    -------
+    matplotlib.figure.Figure
+        The chart.
+
+    Examples
+    --------
+    >>> sc.plot_triangle(sc.triangle(sc.sample("claims")))
+    """
     arr = pd.DataFrame(tri)
     n = len(arr)
     ramp = SEQUENTIAL
@@ -402,7 +709,28 @@ def plot_triangle(tri: pd.DataFrame, *, title: Optional[str] = None, figsize: Tu
 
 
 def plot_table(df: pd.DataFrame, *, title: Optional[str] = None, fmt: int = 0, figsize: Optional[Tuple[float, float]] = None):
-    """A small table as a figure (for packs that need a picture): ink text, hairline rules."""
+    """Draw a small table as a picture, for a report or slide that needs an image and not text.
+
+    Parameters
+    ----------
+    df : DataFrame
+        The table. Keep it small: every row and column is drawn.
+    title : str, optional
+        A title above the table.
+    fmt : int, default 0
+        Decimal places for the numbers.
+    figsize : (float, float), optional
+        Width and height in inches. Left out, sized to the table.
+
+    Returns
+    -------
+    matplotlib.figure.Figure
+        The picture of the table.
+
+    Examples
+    --------
+    >>> sc.plot_table(sc.life_table().head(5))
+    """
     d = pd.DataFrame(df)
     rows, cols = d.shape
     fig, ax = _figure(*(figsize or (max(4, 1.3 * cols), 0.32 * rows + 1)))
@@ -420,6 +748,27 @@ def plot_table(df: pd.DataFrame, *, title: Optional[str] = None, fmt: int = 0, f
 
 
 def save_figure(fig, path: Union[str, "os.PathLike[str]"], dpi: int = 160) -> str:  # noqa: F821
-    """Write a figure to PNG / SVG / PDF by extension; returns the path (``sc.save`` is the data writer)."""
+    """Save a chart to a file. (``sc.save`` saves data; this saves pictures.)
+
+    Parameters
+    ----------
+    fig : matplotlib.figure.Figure
+        What a ``plot_*`` function returned.
+    path : str or path
+        Where to write it. The ending chooses the format: ``.png``,
+        ``.svg``, ``.pdf`` and any other that matplotlib writes.
+    dpi : int, default 160
+        Dots per inch, for PNG and other pixel formats.
+
+    Returns
+    -------
+    str
+        The path written.
+
+    Examples
+    --------
+    >>> fig = sc.plot_projection(sc.basicterm(sc.sample("lifelib-mp")))
+    >>> sc.save_figure(fig, "projection.png")
+    """
     fig.savefig(str(path), dpi=dpi, facecolor=PALETTE["surface"], bbox_inches="tight")
     return str(path)

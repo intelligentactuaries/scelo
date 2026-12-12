@@ -7,14 +7,22 @@
 sc_ata(tri)
 }
 \arguments{
-\item{tri}{A triangle, numeric matrix or long claims file.}
+\item{tri}{A triangle (see \code{\link[=sc_triangle]{sc_triangle()}} and \code{\link[=sc_from_wide]{sc_from_wide()}}), a numeric
+matrix, or a long claims file, which is turned into a triangle first. An
+incremental triangle is accumulated first.}
 }
 \value{
-A \code{scelo_table} (rownames: origins, then \code{volume-weighted} and \verb{simple average}).
+A \code{scelo_table} with one row per origin (rownames) and one column
+per development step (\verb{0→1}, \verb{1→2}, ...), \code{NA} where either cell is
+missing or the earlier one is 0, followed by the rows \code{volume-weighted}
+(Σ C(o,k+1) / Σ C(o,k)) and \verb{simple average} (the mean of the ratios).
 }
 \description{
-One row per origin plus the volume-weighted and simple averages; columns
-are the development steps (\verb{0→1}, \verb{1→2}, ...).
+Tabulates the age-to-age (ATA) factors of a triangle: for each origin, the
+ratio of each cumulative amount to the one a lag earlier,
+C(o,k+1) / C(o,k). The individual ratios show how each origin developed;
+the two average rows under them are the link ratios a chain ladder would
+select.
 }
 \examples{
 sc_ata(sc_triangle(sc_sample("claims")))

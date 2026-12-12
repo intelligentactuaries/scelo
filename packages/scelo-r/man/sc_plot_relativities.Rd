@@ -7,17 +7,23 @@
 sc_plot_relativities(model, title = NULL)
 }
 \arguments{
-\item{model}{A \code{scelo_glm} (log link).}
+\item{model}{What \code{\link[=sc_glm]{sc_glm()}} returned (a \code{scelo_glm} with a log link).}
 
-\item{title}{Chart title.}
+\item{title}{The chart title. \code{NULL}: "Relativities" and the model
+formula.}
 }
 \value{
 The relativity table, invisibly.
 }
 \description{
-One panel per factor: dots at exp(beta) with 95 \% intervals on a log
-axis, levels sorted by relativity, the base level hollow at 1, the three
-largest labelled.
+Draws the relativities of a fitted pricing model: how many times higher
+or lower each level is than its base level. A relativity is
+exp(coefficient) of a generalised linear model (GLM) with a log link:
+1.25 means 25\% above the base level, 0.8 means 20\% below. There is one
+panel per rating factor, a dot for each level with its 95\% interval on a
+logarithmic axis (so that half and double sit the same distance either
+side of 1), and a hollow dot at 1 for the base level. Levels are ordered
+by relativity and the three largest are labelled.
 }
 \examples{
 d <- sc_sample("claims"); d$n <- as.integer(d$paid > 20000)

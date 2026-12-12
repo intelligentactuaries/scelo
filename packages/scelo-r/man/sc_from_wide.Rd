@@ -7,21 +7,31 @@
 sc_from_wide(data, origins = NULL, cumulative = TRUE)
 }
 \arguments{
-\item{data}{A numeric matrix, list of rows or data frame.}
+\item{data}{The figures, \code{NA} in the cells that are not yet observed: a
+numeric matrix, a list of row vectors, or a data frame. A data frame
+keeps its column labels when every one is a whole number (\code{"dev 1"}
+reads as 1) and is otherwise relabelled 0, 1, 2, ... in order; a column
+named like an origin (\code{origin}, \code{accident_year}, ...) supplies the
+origin labels and is taken out of the figures.}
 
-\item{origins}{Origin labels, one per row.}
+\item{origins}{Origin labels, one per row. Left \code{NULL}, they come from the
+data frame's origin column or rownames, the matrix's rownames, or
+0, 1, 2, ...}
 
-\item{cumulative}{Whether the figures are cumulative.}
+\item{cumulative}{States what the figures are: \code{TRUE} (the default) for
+cumulative amounts, \code{FALSE} for incremental ones. Nothing is converted.}
 }
 \value{
-A \code{scelo_table} triangle.
+A \code{scelo_table} triangle (rownames: origins; columns: development
+lags \code{"0"}, \code{"1"}, ...).
 }
 \description{
-Rows are origins, columns are development lags 0 .. n−1. A matrix (or a
-list of row vectors) takes its origins from \code{origins}, its rownames or
-0 .. n−1; a data frame keeps its column labels when they are integers
-(\code{"dev 1"} reads as 1) and otherwise relabels them 0 .. n−1, and a column
-named like an origin (\code{origin}, \code{accident_year}, ...) supplies the origins.
+Marks a triangle you already hold in wide form (one row per origin, one
+column per development lag) as a Scelo triangle. Use it when the triangle
+comes from a spreadsheet or a matrix rather than from a long claims file
+(for that, use \code{\link[=sc_triangle]{sc_triangle()}}). The figures are not changed; the result
+is what \code{\link[=sc_chain_ladder]{sc_chain_ladder()}}, \code{\link[=sc_mack]{sc_mack()}}, \code{\link[=sc_bf]{sc_bf()}}, \code{\link[=sc_cape_cod]{sc_cape_cod()}} and
+\code{\link[=sc_bootstrap]{sc_bootstrap()}} take.
 }
 \examples{
 sc_from_wide(rbind(c(100, 150, 175), c(110, 160, NA), c(120, NA, NA)), origins = 2019:2021)

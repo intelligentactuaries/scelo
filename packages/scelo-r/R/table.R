@@ -9,16 +9,31 @@
 
 #' Make a scelo table
 #'
-#' Wrap a data frame as a `scelo_table`, the type every Scelo result uses: a
-#' data.frame carrying `title`, `basis`, `notes`, `provenance` and `stage`.
+#' Turns a data frame into a `scelo_table`, the type every table-shaped
+#' Scelo result uses: a data frame that carries a title, a basis, notes and
+#' a provenance stamp. It is still a data frame, so you subset, merge and
+#' plot it as usual. Printing it prints the figures and then the title, the
+#' basis, each note and, once stamped, the provenance line, so the caveat
+#' is on screen whenever the number is. When `df` is already a `scelo_table`
+#' its title, basis, notes and provenance are kept unless given again here.
 #'
-#' @param df A data frame.
+#' @param df A data frame (the figures).
 #' @param title One line naming the table.
-#' @param basis One line of provenance ("Gompertz-Makeham (illustrative) · i = 4 %").
-#' @param notes Character vector of caveats.
-#' @param stage "soft" or "hard".
-#' @param provenance A list written by [sc_hard()].
-#' @return A `scelo_table`.
+#' @param basis One line stating the basis the figures rest on, for example
+#'   `"Gompertz-Makeham (illustrative), i = 4 %"`.
+#' @param notes A character vector of caveats and explanations to print
+#'   under the table, one element each.
+#' @param stage A label for where the table stands in the pipeline:
+#'   * `"soft"` (the default): data still being prepared (loaded, profiled,
+#'     cleaned).
+#'   * `"hard"`: a result, the output of a tool or a table stamped by
+#'     [sc_hard()].
+#'
+#'   It is a label only; no function behaves differently because of it.
+#' @param provenance The stamp [sc_hard()] writes (content hash, time,
+#'   versions, audit steps). Leave it to [sc_hard()].
+#' @return A `scelo_table` with attributes `title`, `basis`, `notes`,
+#'   `provenance` and `stage`.
 #' @examples
 #' t <- sc_table(data.frame(x = 1:3), title = "three rows", notes = "toy")
 #' print(t)
@@ -44,9 +59,15 @@ sc_table <- function(df, title = NULL, basis = NULL, notes = character(), stage 
 
 #' Notes, title and basis of a Scelo result
 #'
-#' @param x Any object; a `scelo_table` carries notes.
-#' @return `sc_notes()` a character vector (empty for plain objects);
-#'   `sc_title()` / `sc_basis()` a string or `NULL`.
+#' Read what a Scelo table carries beside its figures: `sc_notes()` returns
+#' the notes (the caveats and explanations that print under the table),
+#' `sc_title()` its title and `sc_basis()` the one-line statement of the
+#' basis the figures rest on.
+#' @param x A `scelo_table` or another Scelo result. Any other object is
+#'   accepted and simply has none of these.
+#' @return `sc_notes()` a character vector, in the order the notes were
+#'   added (empty when there are none); `sc_title()` and `sc_basis()` a
+#'   string, or `NULL` when not set.
 #' @examples
 #' sc_notes(sc_life_table())
 #' @export
@@ -62,9 +83,13 @@ sc_basis <- function(x) attr(x, "basis")
 
 #' Append a note to a table
 #'
+#' Adds one note to a table. Notes print under the table and travel with it
+#' into reports.
 #' @param x A `scelo_table`.
-#' @param text The note.
-#' @return The table, with the note appended.
+#' @param text The caveat or explanation to add (a string).
+#' @return The table, with the note added after the existing ones.
+#' @examples
+#' sc_notes(sc_note(sc_table(data.frame(x = 1)), "toy data"))
 #' @export
 sc_note <- function(x, text) {
   attr(x, "notes") <- c(sc_notes(x), text)
@@ -73,9 +98,12 @@ sc_note <- function(x, text) {
 
 #' Plain data frame
 #'
-#' Drop the Scelo attributes and return an ordinary data.frame.
-#' @param x A `scelo_table`.
-#' @return A data.frame.
+#' Gives a Scelo table as an ordinary data frame, without the title, basis,
+#' notes, provenance and stage.
+#' @param x A `scelo_table` (a plain data frame is returned unchanged).
+#' @return A data frame with the same figures.
+#' @examples
+#' class(sc_df(sc_table(data.frame(x = 1:3), title = "three rows")))
 #' @export
 sc_df <- function(x) {
   for (a in c("title", "basis", "notes", "provenance", "stage")) attr(x, a) <- NULL
@@ -124,11 +152,16 @@ as.data.frame.scelo_table <- function(x, ...) sc_df(x)
 
 #' Format a table as a Markdown report block
 #'
-#' Title, basis, a pipe table and the notes, the block [sc_report()] writes
-#' for each table.
+#' Formats a table as a block of Markdown text: title, basis, the figures as
+#' a Markdown pipe table, the notes and the provenance line. This is the
+#' block [sc_report()] writes for each table and what
+#' `sc_save(table, "x.md")` puts in the file.
 #' @param x A data frame or `scelo_table`.
-#' @param digits Significant digits for numbers.
-#' @return A single string.
+#' @param digits Number of significant digits numbers are written with (6 by
+#'   default).
+#' @return One string of Markdown.
+#' @examples
+#' cat(sc_markdown(sc_table(data.frame(x = 1:3), title = "three rows", notes = "toy")))
 #' @export
 sc_markdown <- function(x, digits = 6) {
   df <- if (inherits(x, "scelo_table")) sc_df(x) else as.data.frame(x)

@@ -16,25 +16,48 @@ sc_epv(
 )
 }
 \arguments{
-\item{cashflows}{Cash flows from time 0.}
+\item{cashflows}{The payments, one per year starting at time 0 (\code{cf_0},
+\code{cf_1}, ...). Payments beyond the end of the mortality table are
+ignored.}
 
-\item{x}{Age.}
+\item{x}{The age of the life now; it must be an age in the basis.}
 
-\item{basis, df, ...}{Mortality basis, see \code{\link[=sc_qx]{sc_qx()}}.}
+\item{basis, df, ...}{The mortality basis, as for \code{\link[=sc_qx]{sc_qx()}}: \code{NULL} for
+Scelo's illustrative Makeham table, \code{"gompertz"}, a list of Makeham
+parameters, a named vector of mortality rates by age, or a data frame
+(in \code{basis} or \code{df}) with an age column and a mortality column; \code{...}
+carries the other \code{\link[=sc_qx]{sc_qx()}} arguments.}
 
-\item{i}{Interest rate.}
+\item{i}{The annual effective interest rate, as a decimal (0.04 = 4 \%).}
 
-\item{due}{Payment at the start (\code{TRUE}) or end of each year.}
+\item{due}{When \code{on_death} is \code{FALSE}: \code{TRUE} (the default) pays at the
+start of each year, \code{FALSE} at the end.}
 
-\item{on_death}{Benefit on death instead of survival.}
+\item{on_death}{\code{FALSE} (the default) pays while the life survives;
+\code{TRUE} pays at the end of the year of death instead (\code{due} is then not
+used).}
 }
 \value{
-A number.
+One number, the expected present value.
 }
 \description{
-For a life aged \code{x}: sum of cf_t v^t tpx (paid at t while alive, \code{due = TRUE}), cf_t v^(t+1) (t+1)px (paid at t+1, \code{due = FALSE}) or cf_t v^(t+1)
-tpx q_(x+t) (paid at the end of the year of death, \code{on_death = TRUE}).
-Any basis accepted by \code{\link[=sc_qx]{sc_qx()}}; the table is closed at its last age.
+Computes the expected present value (EPV) of a series of yearly payments
+that depend on whether a life now aged \code{x} is alive or dies: each payment
+is discounted for interest and weighted by the probability that it is
+made. With v = 1 / (1 + i), tpx the probability of surviving t years from
+age x and q the mortality rate at age x + t, the EPV is the sum over t =
+0, 1, 2, ... of
+\itemize{
+\item cf_t * v^t * tpx when payments are made at the start of each year
+while the life is alive (\code{due = TRUE}: an annuity-due);
+\item cf_t * v^(t+1) * (t+1)px when they are made at the end of each year
+survived (\code{due = FALSE}: an annuity in arrears);
+\item cf_t * v^(t+1) * tpx * q when the payment is made at the end of the
+year of death (\code{on_death = TRUE}: an assurance).
+}
+
+Any mortality basis \code{\link[=sc_qx]{sc_qx()}} accepts can be used; the table is closed at
+its last age (everyone alive then is taken to die in that year).
 }
 \examples{
 sc_epv(rep(1, 200), 65, i = 0.04)   # an annuity-due of 1 = ä65

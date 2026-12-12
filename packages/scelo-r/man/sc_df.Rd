@@ -7,11 +7,15 @@
 sc_df(x)
 }
 \arguments{
-\item{x}{A \code{scelo_table}.}
+\item{x}{A \code{scelo_table} (a plain data frame is returned unchanged).}
 }
 \value{
-A data.frame.
+A data frame with the same figures.
 }
 \description{
-Drop the Scelo attributes and return an ordinary data.frame.
+Gives a Scelo table as an ordinary data frame, without the title, basis,
+notes, provenance and stage.
+}
+\examples{
+class(sc_df(sc_table(data.frame(x = 1:3), title = "three rows")))
 }

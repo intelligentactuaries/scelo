@@ -6,7 +6,7 @@
 
 swarm_up <- function() {
   if (!requireNamespace("curl", quietly = TRUE) || !requireNamespace("jsonlite", quietly = TRUE)) return(FALSE)
-  sc_connect(NULL)
+  sc_connect(NULL, check = FALSE)
   tryCatch(isTRUE(sc_swarm_status()$ok), error = function(e) FALSE)
 }
 
@@ -133,17 +133,17 @@ start_mock_swarm <- function() {
 
 stop_mock_swarm <- function() {
   try(.sc_swarm_request("GET", "/shutdown", timeout = 5), silent = TRUE)
-  sc_connect(NULL)
+  sc_connect(NULL, check = FALSE)
 }
 
 test_that("connect and the base URL", {
-  expect_identical(sc_connect("http://example.org:3010/"), "http://example.org:3010")
+  expect_identical(sc_connect("http://example.org:3010/", check = FALSE), "http://example.org:3010")
   expect_identical(sc_swarm_url(), "http://example.org:3010")
   old <- Sys.getenv("SCELO_SWARM_URL", unset = NA)
   Sys.setenv(SCELO_SWARM_URL = "http://env-host:1/")
-  expect_identical(sc_connect(NULL), "http://env-host:1")
+  expect_identical(sc_connect(NULL, check = FALSE), "http://env-host:1")
   if (is.na(old)) Sys.unsetenv("SCELO_SWARM_URL") else Sys.setenv(SCELO_SWARM_URL = old)
-  expect_identical(sc_connect(NULL), "http://127.0.0.1:3010")
+  expect_identical(sc_connect(NULL, check = FALSE), "http://127.0.0.1:3010")
   expect_length(SC_PROFESSIONS, 8)
   expect_identical(SC_COUNCIL_SIZE, 256L)
 })
@@ -256,10 +256,15 @@ test_that("the request layer, polling and the event stream against a mock swarm"
 test_that("an unreachable swarm raises a scelo_swarm_error", {
   skip_if_not_installed("curl")
   skip_if_not_installed("jsonlite")
-  sc_connect("http://127.0.0.1:1")
-  on.exit(sc_connect(NULL), add = TRUE)
+  sc_connect("http://127.0.0.1:1", check = FALSE)
+  on.exit(sc_connect(NULL, check = FALSE), add = TRUE)
   expect_error(sc_swarm_status(), class = "scelo_swarm_error")
   expect_error(sc_swarm_status(), "cannot reach the swarm at http://127.0.0.1:1")
+  expect_error(sc_swarm_status(), "separate program that must be running")
+  expect_error(sc_swarm_status(), "Open Scelo IDE and leave it open")
+  # sc_connect() says so at once instead of waiting for the first call to fail
+  expect_warning(sc_connect("http://127.0.0.1:1"), "cannot reach the swarm at http://127.0.0.1:1")
+  expect_silent(sc_connect("http://127.0.0.1:1", check = FALSE))
 })
 
 test_that("live: the server's WMTR matches the local engine", {

@@ -15,28 +15,43 @@ sc_smith_wilson(
 )
 }
 \arguments{
-\item{tenors}{Observed tenors.}
+\item{tenors}{Maturities of the observed rates, in years (whole years when
+\code{zero_input = FALSE}).}
 
-\item{rates}{Observed rates (percent values are divided by 100).}
+\item{rates}{The observed rates, annual-compound, as decimals, one per
+tenor. They are read as percentages and divided by 100 when any is
+above 1.}
 
-\item{ufr}{Ultimate forward rate, annual-compound.}
+\item{ufr}{Ultimate forward rate, annual-compound, as a decimal (0.042 =
+4.2 \% by default).}
 
-\item{alpha}{Convergence speed (EIOPA floor 0.05).}
+\item{alpha}{Convergence speed: the larger it is, the sooner the forward
+rate reaches the UFR. EIOPA uses a floor of 0.05.}
 
-\item{max_tenor}{Last tenor of the output.}
+\item{max_tenor}{Last tenor of the table, in years.}
 
-\item{zero_input}{\code{TRUE} for zero rates, \code{FALSE} for par (annual coupon) rates.}
+\item{zero_input}{What \code{rates} are. \code{TRUE} (the default): zero-coupon
+(spot) rates. \code{FALSE}: par rates, the coupons of annual-coupon bonds
+priced at par (swap rates).}
 
-\item{compounding}{Reserved; rates are annual-compound.}
+\item{compounding}{Reserved. Rates are always annual-compound; the value
+has no effect.}
 }
 \value{
-A \code{scelo_table} with attributes \code{zeta} (the Smith-Wilson weights).
+A \code{scelo_table} with one row per tenor 1, 2, ..., \code{max_tenor} and
+columns \code{tenor}, \verb{zero rate}, \verb{discount factor} and \verb{1y forward} (the
+rate for the year ending at that tenor). The notes give the formula and
+the last observed tenor; the attribute \code{zeta} holds the Smith-Wilson
+weights ζ.
 }
 \description{
-Fit the observed zero (or par) rates exactly and extrapolate to the
-ultimate forward rate. \code{ufr} is annual-compound (converted to continuous
-ω = ln(1+UFR) internally); \code{alpha} is the convergence speed. Returns
-tenor, zero rate, discount factor and forward for 1 ... \code{max_tenor}.
+Extends a yield curve beyond its last quoted tenor with the Smith-Wilson
+method, converging to an ultimate forward rate (UFR). This is the method
+EIOPA (the European Insurance and Occupational Pensions Authority)
+prescribes for Solvency II risk-free curves. The curve reproduces every
+observed rate exactly; past the last one its forward rate moves toward the
+UFR at a speed set by \code{alpha}. P(t) = e^(−ωt) + Σ ζ_j W(t, u_j), with
+ω = ln(1 + UFR) and W the Wilson kernel.
 }
 \examples{
 sc_smith_wilson(c(1, 2, 5, 10, 30), c(0.032, 0.0325, 0.034, 0.035, 0.0344))

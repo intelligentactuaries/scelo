@@ -7,22 +7,53 @@
 sc_ensemble(df, variable = NULL, members = NULL, date = NULL)
 }
 \arguments{
-\item{df}{A data frame (one row per date).}
+\item{df}{A data frame with one row per date and one numeric column per
+reanalysis member, for example \code{t2m_era5}, \code{t2m_merra2}, \code{t2m_jra3q}.}
 
-\item{variable}{Column-name prefix selecting one variable ("t2m").}
+\item{variable}{Start of the column names of the variable wanted, any
+case. In the bundled sample \code{"t2m"} is the air temperature 2 metres
+above the ground and \code{"pr"} is precipitation. \code{NULL} uses every column
+that names a reanalysis, which mixes variables when the frame holds more
+than one. Ignored when \code{members} is given.}
 
-\item{members}{Member columns, when not inferred.}
+\item{members}{The member columns by name, for columns whose names do not
+mention a reanalysis. \code{NULL}: they are found as described above.}
 
-\item{date}{Date column (inferred by alias; optional).}
+\item{date}{Column holding the date of each row. \code{NULL}: it is looked up
+by name (\code{date}, \code{as_at}, \code{valuation_date}, \code{effective_date},
+\code{start_date}, \code{issue_date}); when there is none the result simply has no
+date column.}
 }
 \value{
-A \code{scelo_table} of the date, \code{mean}, \code{spread}, \code{min}, \code{max}.
+A \code{scelo_table} with one row per input row: the date column (when
+there is one), \code{mean} (mean across members), \code{spread} (sample standard
+deviation across members), \code{min} and \code{max} (lowest and highest member).
+The basis lists the member columns used. The note gives the median
+coefficient of variation (CV, spread divided by the absolute mean) and
+reads it: the reanalyses agree closely (below 0.05), broadly agree, or
+disagree materially (above 0.2).
 }
 \description{
-Per-date ensemble mean, spread (sd) and range across reanalysis members:
-the numeric columns whose names mention a reanalysis (era5, merra2,
-jra3q, ncep, cfsr, nora), filtered by a \code{variable} prefix, or the
-\code{members} given.
+Summarises, date by date, how several reanalysis datasets agree on one
+weather variable: their mean, spread and range.
+}
+\details{
+A reanalysis is a reconstruction of past weather on a grid, made by
+running a weather model over the historical observations. Different
+centres produce different ones and they never agree exactly, so they are
+read together as an ensemble: each dataset is one member, the mean across
+members is the best estimate for the date, and the spread says how far to
+trust it. This function finds the member columns, and for every row gives
+the mean, the standard deviation, the lowest and the highest member.
+
+Member columns are found by name: a numeric column is a member when its
+name mentions a reanalysis, any case: \code{era5} (ERA5, the fifth reanalysis
+of the European Centre for Medium-Range Weather Forecasts), \code{merra2} /
+\code{merra-2} (MERRA-2, NASA's Modern-Era Retrospective analysis for Research
+and Applications, version 2), \code{jra} / \code{jra3q} (JRA-3Q, the Japanese
+Reanalysis for Three Quarters of a Century), \code{ncep} (the reanalysis of the
+US National Centers for Environmental Prediction), \code{cfsr} (Climate
+Forecast System Reanalysis) or \code{nora} (the Norwegian Reanalysis).
 }
 \examples{
 sc_ensemble(sc_sample("climate"), "t2m")

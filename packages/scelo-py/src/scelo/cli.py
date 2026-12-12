@@ -17,6 +17,55 @@ import pandas as pd
 
 
 def main(argv: Optional[List[str]] = None) -> int:
+    """Run the ``scelo`` terminal command: one word to profile, clean, reserve or forecast from a file, printing the result.
+
+    Installed as the ``scelo`` program; ``scelo <command> --help`` shows a
+    command's options. The commands:
+
+    * ``scelo profile FILE``: the per-column summary (``sc.profile``).
+    * ``scelo describe FILE``: descriptive statistics of the numeric
+      columns (``sc.describe``).
+    * ``scelo suggest FILE``: the cleaning steps the data calls for
+      (``sc.suggest``).
+    * ``scelo quick FILE``: a first look at the file (``sc.quick``).
+    * ``scelo clean FILE [--all] [-o OUT]``: clean the file and list what
+      changed. Without ``--all`` only the safe steps run; ``--all`` runs
+      every step. ``-o OUT`` writes the cleaned data to ``OUT``.
+    * ``scelo reserve FILE [--origin COL] [--dev COL] [--value COL]``:
+      claims reserves by chain ladder, Mack, Bornhuetter-Ferguson and
+      bootstrap (``sc.reserve``). The three options name the origin,
+      development and amount columns when they cannot be inferred.
+    * ``scelo life [FILE] [--i RATE]``: a life table, from the
+      illustrative Makeham basis or from a file with age and mortality
+      rate (qx) columns; with ``--i`` (an interest rate such as 0.04) the
+      commutation functions instead.
+    * ``scelo wmtr "SCENARIO" [--paths N]``: the W(M, T, R) survival
+      forecast for a scenario written in words (``sc.wmtr``); ``--paths``
+      is the number of simulated paths (default 200).
+    * ``scelo samples``: list the bundled sample datasets.
+    * ``scelo sample KEY [-o OUT]``: write a bundled sample to a CSV file
+      (default ``KEY.csv``).
+    * ``scelo cheatsheet``: print the one-screen map of the library.
+    * ``scelo version``: print the installed version.
+
+    Parameters
+    ----------
+    argv : list of str, optional
+        The command and its options, for example
+        ``["describe", "claims.csv"]``. Default: the arguments given on
+        the command line.
+
+    Returns
+    -------
+    int
+        The exit status, 0 on success. A wrong command or option ends
+        the program with argparse's usage message.
+
+    Examples
+    --------
+    >>> from scelo.cli import main
+    >>> main(["samples"])         # prints the table of samples; returns 0
+    """
     import scelo as sc
 
     ap = argparse.ArgumentParser(prog="scelo", description="Scelo for the terminal: soft data → tools → hard data.")

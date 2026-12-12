@@ -1,7 +1,10 @@
 # Swarm: the client for Scelo's decision-support cockpit (apps/swarm).
 #
-# Scelo IDE starts the swarm with the app on loopback port 3010; the same
-# server runs standalone with `bun run dev:swarm`. This file talks to its
+# The swarm is a separate program, a local server that comes with Scelo IDE.
+# It is not part of this package and is not started by it: open Scelo IDE
+# and leave it open (it starts the swarm on loopback port 3010, or the next
+# free port), or run `bun run dev:swarm` from a Scelo source checkout.
+# Everything else in scelo works without it. This file talks to its
 # HTTP API through the curl and jsonlite packages, asked for at call time
 # (.sc_need) so the rest of the package stays base R:
 #
@@ -39,27 +42,90 @@ SC_COUNCIL_SIZE <- 256L
 
 .sc_swarm_error <- function(msg) stop(structure(class = c("scelo_swarm_error", "error", "condition"), list(message = msg, call = NULL)))
 
+.sc_swarm_env$explicit <- FALSE   # the address was given (sc_connect(url) or $SCELO_SWARM_URL): never look elsewhere
+
+# What to tell someone whose swarm call found nothing listening.
+.sc_swarm_not_running <- function(url, detail = NULL) {
+  paste0(
+    "cannot reach the swarm at ", url, if (!is.null(detail)) sprintf(" (%s)", detail) else "", ". ",
+    "The swarm is a separate program that must be running before sc_council(), sc_society(), sc_augment(), sc_intervene(), sc_justify() and sc_swarm_wmtr() can work; ",
+    "nothing else in scelo needs it. Open Scelo IDE and leave it open (it starts the swarm on http://127.0.0.1:3010, or the next free port), ",
+    "then run this again. If your swarm is at another address, give it with sc_connect(\"http://host:port\") or the SCELO_SWARM_URL ",
+    "environment variable. From a Scelo source checkout, `bun run dev:swarm` starts it too."
+  )
+}
+
+# Is a swarm answering at `url`? Never fails; FALSE when curl / jsonlite are missing.
+.sc_swarm_alive <- function(url, timeout = 1.5) {
+  if (!requireNamespace("curl", quietly = TRUE) || !requireNamespace("jsonlite", quietly = TRUE)) return(FALSE)
+  tryCatch({
+    h <- curl::new_handle()
+    curl::handle_setopt(h, timeout_ms = as.integer(timeout * 1000), connecttimeout_ms = as.integer(timeout * 1000))
+    resp <- curl::curl_fetch_memory(paste0(url, "/api/health"), handle = h)
+    resp$status_code < 400 && isTRUE(.sc_from_json(.sc_response_text(resp$content))$ok)
+  }, error = function(e) FALSE)
+}
+
+# Scelo IDE takes the next free port when 3010 is busy: look a few ports up
+# for a swarm that answers.
+.sc_swarm_discover <- function() {
+  for (port in 3011:3015) {
+    url <- sprintf("http://127.0.0.1:%d", port)
+    if (.sc_swarm_alive(url, timeout = 0.4)) return(url)
+  }
+  NULL
+}
+
 #' Connect to a swarm
 #'
-#' Set (or reset) the swarm base URL; returns it. Default: `$SCELO_SWARM_URL`
-#' or `http://127.0.0.1:3010` (the swarm Scelo IDE bundles).
-#' @param url Base URL, or `NULL` for the default.
-#' @return The base URL (invisibly for `sc_connect()`).
+#' Chooses which swarm the swarm functions talk to, and checks that it
+#' answers. This does not start a swarm. The swarm is a separate program
+#' that comes with Scelo IDE: open Scelo IDE and leave it open, and it is
+#' running. You only need `sc_connect()` when the swarm is not at the usual
+#' address. `sc_swarm_url()` returns the address in use.
+#' @param url The swarm's address, for example `"http://127.0.0.1:3011"`.
+#'   `NULL` (the default) uses the address in the `SCELO_SWARM_URL`
+#'   environment variable, and failing that `http://127.0.0.1:3010`, where
+#'   Scelo IDE starts it. With neither given, the next five ports are also
+#'   tried, because Scelo IDE moves up one when 3010 is taken.
+#' @param check `TRUE` (the default) asks the address whether a swarm is
+#'   there and warns when nothing answers. `FALSE` only records the address.
+#' @return The address now in use, without a trailing slash (invisibly for
+#'   `sc_connect()`).
 #' @examples
-#' sc_connect("http://127.0.0.1:3010")
+#' sc_connect("http://127.0.0.1:3010", check = FALSE)
 #' sc_swarm_url()
 #' @export
-sc_connect <- function(url = NULL) {
+sc_connect <- function(url = NULL, check = TRUE) {
   base <- url
   if (is.null(base) || !nzchar(base)) base <- Sys.getenv("SCELO_SWARM_URL", unset = "")
+  .sc_swarm_env$explicit <- nzchar(base)
   if (!nzchar(base)) base <- .SC_SWARM_DEFAULT_URL
   .sc_swarm_env$base <- sub("/+$", "", base)
+  if (isTRUE(check) && requireNamespace("curl", quietly = TRUE) && requireNamespace("jsonlite", quietly = TRUE) && !.sc_swarm_alive(.sc_swarm_env$base)) {
+    found <- if (.sc_swarm_env$explicit) NULL else .sc_swarm_discover()
+    if (!is.null(found)) .sc_swarm_env$base <- found else warning(.sc_swarm_not_running(.sc_swarm_env$base), call. = FALSE)
+  }
   invisible(.sc_swarm_env$base)
 }
 
 #' @rdname sc_connect
 #' @export
-sc_swarm_url <- function() if (is.null(.sc_swarm_env$base)) sc_connect() else .sc_swarm_env$base
+sc_swarm_url <- function() if (is.null(.sc_swarm_env$base)) sc_connect(check = FALSE) else .sc_swarm_env$base
+
+# Nothing answered: look for the IDE's swarm on the next ports once (TRUE:
+# the caller retries on the address found), else stop with what is needed.
+.sc_swarm_unreachable <- function(e) {
+  url <- sc_swarm_url()
+  if (!isTRUE(.sc_swarm_env$explicit)) {
+    found <- .sc_swarm_discover()
+    if (!is.null(found)) {
+      .sc_swarm_env$base <- found
+      return(TRUE)
+    }
+  }
+  .sc_swarm_error(.sc_swarm_not_running(url, conditionMessage(e)))
+}
 
 # An empty JSON object (jsonlite writes an unnamed empty list as []).
 .sc_json_obj <- function(...) {
@@ -90,10 +156,10 @@ sc_swarm_url <- function() if (is.null(.sc_swarm_env$base)) sc_connect() else .s
 .sc_swarm_request <- function(method, path, body = NULL, timeout = 30) {
   .sc_need("curl", "for the swarm client")
   .sc_need("jsonlite", "for the swarm client")
-  url <- paste0(sc_swarm_url(), path)
-  h <- .sc_swarm_handle(method, body, timeout, "application/json")
-  resp <- tryCatch(curl::curl_fetch_memory(url, handle = h), error = function(e) {
-    .sc_swarm_error(sprintf("cannot reach the swarm at %s (%s). Start Scelo IDE (it bundles the swarm) or run `bun run dev:swarm`, or sc_connect(url).", sc_swarm_url(), conditionMessage(e)))
+  fetch <- function() curl::curl_fetch_memory(paste0(sc_swarm_url(), path), handle = .sc_swarm_handle(method, body, timeout, "application/json"))
+  resp <- tryCatch(fetch(), error = function(e) {
+    .sc_swarm_unreachable(e)   # stops, or has moved to the address where a swarm answers
+    tryCatch(fetch(), error = function(e2) .sc_swarm_error(.sc_swarm_not_running(sc_swarm_url(), conditionMessage(e2))))
   })
   txt <- .sc_response_text(resp$content)
   if (resp$status_code >= 400) {
@@ -122,8 +188,6 @@ sc_swarm_url <- function() if (is.null(.sc_swarm_env$base)) sc_connect() else .s
 .sc_sse <- function(method, path, body, timeout, on_event = NULL) {
   .sc_need("curl", "for the swarm client")
   .sc_need("jsonlite", "for the swarm client")
-  url <- paste0(sc_swarm_url(), path)
-  h <- .sc_swarm_handle(method, body, timeout, "text/event-stream")
   events <- list()
   pending <- ""
   take <- function(text, final = FALSE) {
@@ -140,8 +204,12 @@ sc_swarm_url <- function() if (is.null(.sc_swarm_env$base)) sc_connect() else .s
       if (!is.null(on_event)) on_event(ev)
     }
   }
-  resp <- tryCatch(curl::curl_fetch_stream(url, function(chunk) take(.sc_response_text(chunk)), handle = h), error = function(e) {
-    .sc_swarm_error(sprintf("cannot reach the swarm at %s (%s)", sc_swarm_url(), conditionMessage(e)))
+  fetch <- function() curl::curl_fetch_stream(paste0(sc_swarm_url(), path), function(chunk) take(.sc_response_text(chunk)),
+                                              handle = .sc_swarm_handle(method, body, timeout, "text/event-stream"))
+  resp <- tryCatch(fetch(), error = function(e) {
+    if (length(events)) .sc_swarm_error(sprintf("the swarm at %s stopped answering part-way (%s)", sc_swarm_url(), conditionMessage(e)))
+    .sc_swarm_unreachable(e)   # stops, or has moved to the address where a swarm answers
+    tryCatch(fetch(), error = function(e2) .sc_swarm_error(.sc_swarm_not_running(sc_swarm_url(), conditionMessage(e2))))
   })
   take("", final = TRUE)
   if (resp$status_code >= 400) .sc_swarm_error(sprintf("%s %s → %d: %s", method, path, resp$status_code, substr(pending, 1, 300)))
@@ -150,8 +218,13 @@ sc_swarm_url <- function() if (is.null(.sc_swarm_env$base)) sc_connect() else .s
 
 #' Swarm status
 #'
-#' Health and configured providers of the swarm at [sc_swarm_url()].
-#' @return A list: `url`, `ok`, `providers`.
+#' Checks that the swarm is running and lists the AI model providers it can
+#' use. Run this first when a swarm function fails: it either answers or
+#' stops with a message that says what to start.
+#' @return A list: `url` (the address asked), `ok` (`TRUE` when the swarm
+#'   answered its health check) and `providers` (the model providers the
+#'   swarm has configured, as it reports them). Stops with a
+#'   `scelo_swarm_error` when nothing answers at the address.
 #' @examples
 #' \dontrun{
 #' sc_swarm_status()$ok
@@ -246,25 +319,47 @@ print.scelo_council <- function(x, ...) {
 
 #' Convene the council
 #'
-#' Convene the stratified professional council on a scenario; returns the
-#' `scelo_council` (or the run id when `wait = FALSE`). `subset` is the
-#' number of agents (stratified across the 8 professions; at most 256);
-#' `society` the size of the sentiment society to poll as well (0 skips it).
-#' The run takes minutes with a cloud provider and longer on a local model.
-#' @param scenario Scenario text.
-#' @param subset Agents to convene.
-#' @param society Society size polled alongside (0 = none).
-#' @param wait Poll until complete (`TRUE`) or return the run id.
-#' @param timeout Seconds to wait (default: 5 to 45 minutes, scaled to the run).
-#' @param poll Seconds between polls.
-#' @param jurisdiction Legal jurisdiction code.
-#' @param canon Optional canon text.
-#' @param fresh Bypass the server cache.
-#' @param wmtr Inject the WMTR evidence.
-#' @param justify_all Ask every agent for a cited justification.
-#' @param provider Provider name for council, society and chat.
-#' @return A `scelo_council`: `run_id`, `summary` (a `scelo_table`), `votes`,
-#'   `interventions`, `run` (the raw run), `trust`; or the run id.
+#' Asks a panel of AI agents, each with a profession and a personality, to
+#' judge a scenario, and summarises their votes. The full council is 256
+#' agents: 8 professions (finance, investor, accountant, actuary,
+#' psychologist, conspiracy theorist, lawyer, social media influencer) by 16
+#' Myers-Briggs personality types (MBTI) by 2 genders. Each reads the
+#' scenario, with the W(M, T, R) survival forecast for it as evidence, and
+#' returns a stance, a confidence, the main risk it sees and a change it
+#' would make. Needs a running swarm (see [sc_connect()]). A run takes
+#' minutes with a cloud model and longer with a local one.
+#' @param scenario The decision or situation to judge, in plain words, for
+#'   example `"raise the guarantee fee to 80bps"`.
+#' @param subset How many agents to convene, from 1 to 256, drawn evenly
+#'   across the professions.
+#' @param society Also poll a simulated public of this many people for
+#'   sentiment. 0 skips it.
+#' @param wait `TRUE` waits for the run to finish and returns the result.
+#'   `FALSE` returns the run id at once; collect it later with
+#'   [sc_council_run()].
+#' @param timeout Seconds to wait before giving up. `NULL`: between 5 and 45
+#'   minutes depending on `subset` and `society`.
+#' @param poll Seconds between checks on the run while waiting.
+#' @param jurisdiction The legal jurisdiction the agents reason under, as a
+#'   country code.
+#' @param canon Extra reference text for the agents to treat as given.
+#' @param fresh `TRUE` ignores the swarm's cached answers and asks the
+#'   models again.
+#' @param wmtr Give the agents the W(M, T, R) forecast as evidence.
+#' @param justify_all Have every agent write a cited justification during
+#'   the run (slow). Otherwise ask for one afterwards with [sc_justify()].
+#' @param provider The model provider to use for the whole run, one of
+#'   those listed by `sc_swarm_status()$providers`. `NULL`: the swarm's own
+#'   setting.
+#' @return A `scelo_council`, a list with `run_id`; `summary` (a
+#'   `scelo_table` of `measure` and `value`: trust, the share of agents in
+#'   support, distrust, uncertain, the consensus score, the number of
+#'   agents, then the risks and captures most often named); `votes` (one row
+#'   per agent: `agent`, `profession`, `mbti`, `gender`, `stance`,
+#'   `confidence`, `key_risk`, `intervention`); `interventions` (the changes
+#'   the council proposes: `param`, `direction`, `magnitude`, `count`,
+#'   `rationale`); `run` (everything the swarm returned) and `trust`. With
+#'   `wait = FALSE`, the run id.
 #' @examples
 #' \dontrun{
 #' cr <- sc_council("pension scheme with a weakening sponsor covenant", subset = 16)
@@ -288,9 +383,11 @@ sc_council <- function(scenario, subset = 32, society = 0, wait = TRUE, timeout 
 
 #' Fetch a council run
 #'
-#' Fetch a (completed) council run by id.
-#' @param run_id The run id returned by [sc_council()].
-#' @return A `scelo_council`.
+#' Fetches the result of a council run by its id, for example one started
+#' with `sc_council(..., wait = FALSE)`.
+#' @param run_id The id [sc_council()] returned, or `cr$run_id`.
+#' @return A `scelo_council` (see [sc_council()]): the run as the swarm
+#'   holds it now. A run that has not finished has an empty summary.
 #' @examples
 #' \dontrun{
 #' sc_council_run("run_123")
@@ -303,18 +400,31 @@ sc_council_run <- function(run_id) {
 
 #' Apply an intervention to a council run
 #'
-#' Apply a WMTR intervention to a run: re-run the forecast and (by default)
-#' reconvene the council on it.
-#' @param run_id The run id.
-#' @param param One of [SC_INTERVENTION_PARAMS].
-#' @param direction `"increase"` or `"decrease"`.
-#' @param magnitude `"small"` or `"large"`.
-#' @param rationale Free text recorded with the intervention.
-#' @param recouncil Reconvene the council on the new forecast.
-#' @param subset Agents for the reconvened council.
-#' @param wait Poll until the new run completes.
-#' @return A `scelo_council` (or the new run id when `wait = FALSE`); the
-#'   WMTR payload when `recouncil = FALSE`.
+#' Changes one assumption of a council run's forecast, re-runs the forecast
+#' and asks the council again. This is how to test a change the council
+#' proposed (`cr$interventions`) or one of your own: the W(M, T, R) forecast
+#' behind the run is recomputed with the parameter moved, and the council
+#' reconvenes on it.
+#' @param run_id The run to change (`cr$run_id`).
+#' @param param The forecast parameter to move, one of
+#'   [SC_INTERVENTION_PARAMS]: `alphaM`, `alphaT`, `alphaR` (how much
+#'   material, temporal and relational capital count), `wF`, `wRel`, `wS`
+#'   (the weights inside relational capital), `pProduction`, `pFamily`,
+#'   `pReligion`, `pSpatial`, `pLeisure` (shares of time), `initFamily`,
+#'   `initReligion` (starting levels), or `shock` (the shock environment).
+#' @param direction `"increase"` (the default) or `"decrease"`: which way to
+#'   move it.
+#' @param magnitude `"small"` (the default, a move of 0.07) or `"large"`
+#'   (0.20). For `shock` the environment moves one step (mild, moderate,
+#'   severe).
+#' @param rationale Why, in your words. Kept with the run.
+#' @param recouncil `TRUE` reconvenes the council on the changed forecast.
+#'   `FALSE` only re-runs the forecast.
+#' @param subset How many agents to reconvene. `NULL`: as many as the
+#'   original run.
+#' @param wait `TRUE` waits for the new run. `FALSE` returns its id at once.
+#' @return A `scelo_council` for the new run; the new forecast as a list
+#'   when `recouncil = FALSE`; the new run id when `wait = FALSE`.
 #' @examples
 #' \dontrun{
 #' sc_intervene("run_123", "pFamily", "increase", "large", recouncil = FALSE)
@@ -332,12 +442,18 @@ sc_intervene <- function(run_id, param, direction = "increase", magnitude = "sma
 
 #' An agent's justification
 #'
-#' An agent's (or `group:<Profession>`'s) cited justification of its vote.
-#' @param run_id The run id.
-#' @param agent Agent id, or `"group:Actuary"` for a profession.
-#' @param fresh Bypass the cache.
-#' @param jurisdiction Legal jurisdiction code.
-#' @return The justification payload (a list).
+#' Asks one council agent, or one profession as a group, to explain its
+#' vote with citations.
+#' @param run_id The council run (`cr$run_id`).
+#' @param agent An agent id from `cr$votes$agent`, for example
+#'   `"agent_017"`, or `"group:<Profession>"` for a whole profession, for
+#'   example `"group:Actuary"` (the professions are in [SC_PROFESSIONS]).
+#' @param fresh `TRUE` ignores a cached justification and asks the model
+#'   again.
+#' @param jurisdiction The legal jurisdiction to cite under, as a country
+#'   code.
+#' @return The justification as the swarm returns it (a list): the
+#'   reasoning and the sources cited.
 #' @examples
 #' \dontrun{
 #' sc_justify("run_123", "group:Actuary")
@@ -353,10 +469,13 @@ sc_justify <- function(run_id, agent, fresh = FALSE, jurisdiction = "ZA") {
 
 #' The swarm's chat log
 #'
-#' The swarm's audit transcript (every LLM exchange), newest last.
-#' @param since Only entries after this timestamp (ms).
-#' @param limit Maximum entries.
-#' @return A data frame.
+#' Lists every exchange the swarm has had with a language model, oldest
+#' first: its audit transcript.
+#' @param since Only entries after this time, as a timestamp in
+#'   milliseconds.
+#' @param limit The most entries to return.
+#' @return A data frame, one row per exchange, with the fields the swarm
+#'   records for it.
 #' @examples
 #' \dontrun{
 #' sc_chat_log(limit = 20)
@@ -373,13 +492,19 @@ sc_chat_log <- function(since = NULL, limit = 500) {
 
 #' WMTR on the swarm server
 #'
-#' Run the WMTR forecast on the swarm server (its scenario heuristic);
-#' returns the payload with `config`, `result` and the evidence block.
-#' [sc_run_wmtr()] on the returned `config` reproduces `result` locally.
-#' @param scenario Scenario text.
-#' @param ... Parameter overrides (engine names).
-#' @return A list: `config`, `result` (`meanW`, `p10W`, ..., `outcomeFractions`,
-#'   `dominant`, `w0`), `evidence`, `dominantOutcome`, `driver`.
+#' Runs the W(M, T, R) survival forecast for a scenario on the swarm server,
+#' not in this package. The local [sc_wmtr()] is the same engine and needs
+#' no swarm; use this one to see exactly what the swarm's agents are shown
+#' as evidence. [sc_run_wmtr()] on the returned `config` reproduces `result`
+#' locally.
+#' @param scenario The situation to forecast, in plain words. The server
+#'   reads its settings from the wording, as [sc_wmtr()] does.
+#' @param ... Forecast parameters to force in place of what the wording
+#'   implies, by the engine's own parameter names. Passed to the server as
+#'   given.
+#' @return A list: `config` (the parameters used), `result` (the forecast:
+#'   `meanW`, `p10W`, ..., `outcomeFractions`, `dominant`, `w0`), `evidence`
+#'   (the text given to the council), `dominantOutcome` and `driver`.
 #' @examples
 #' \dontrun{
 #' remote <- sc_swarm_wmtr("rural village facing a severe drought")
@@ -401,21 +526,32 @@ sc_swarm_wmtr <- function(scenario, ...) {
 
 #' Simulate a society
 #'
-#' Simulate a population's response to a scenario: one row per agent (25
-#' columns) plus the macro roll-up as attributes. `size` 20 to 2000 agents;
-#' send the echoed `seed` back to reproduce a run exactly. Failed agents are
-#' flagged in `sim_status` and excluded from the macro figures
-#' (`attr(, "macro")`, with `attr(, "macro_provenance")`).
-#' @param scenario Scenario text.
-#' @param size Agents to simulate.
-#' @param seed Seed (echoed by the server).
-#' @param drugs Optional drug names.
-#' @param population Population the sample scales to.
-#' @param concurrency Server-side concurrency.
-#' @param fresh Bypass the cache.
-#' @param timeout Seconds to allow for the stream.
-#' @param progress Print progress as agents complete.
-#' @return A `scelo_table` of agents with attributes `macro`, `macro_provenance`, `seed`, `refs`.
+#' Simulates how a population of AI-played people responds to a scenario,
+#' one row per person, with the totals scaled up. Each simulated person has
+#' an age, sex, health and work situation anchored to South African
+#' statistics, and reports what the scenario does to their behaviour,
+#' health and money. The answers are added up and scaled to the whole
+#' population. Needs a running swarm (see [sc_connect()]).
+#' @param scenario The event to simulate, in plain words, for example
+#'   `"a 3-month fuel shortage"`.
+#' @param size How many people to simulate, from 20 to 2000.
+#' @param seed The random seed. `NULL`: the swarm picks one and reports it;
+#'   send it back to reproduce the run exactly.
+#' @param drugs Drug names to pass to the simulation.
+#' @param population The real population the totals are scaled to. `NULL`:
+#'   the swarm's default (South Africa's).
+#' @param concurrency How many people to simulate at once. `NULL`: the
+#'   swarm decides.
+#' @param fresh `TRUE` ignores cached answers and asks the models again.
+#' @param timeout Seconds to wait for the whole simulation.
+#' @param progress `TRUE` prints a running count of people done.
+#' @return A `scelo_table` with one row per simulated person (about 25
+#'   columns, with `sim_status` marking anyone whose simulation failed). The
+#'   notes give the scaled-up totals: workdays lost, the drag on gross
+#'   domestic product (GDP), hospital admissions, excess deaths and insurer
+#'   claims. `attr(, "macro")` holds those totals, `attr(,
+#'   "macro_provenance")` how each was derived, `attr(, "seed")` the seed.
+#'   People whose simulation failed are left out of every total.
 #' @examples
 #' \dontrun{
 #' soc <- sc_society("fuel price shock in Gauteng", size = 50)
@@ -459,16 +595,26 @@ sc_society <- function(scenario, size = 200, seed = NULL, drugs = NULL, populati
 
 #' Augment rows with simulated outcomes
 #'
-#' Attach simulated outcome columns (`sim_*`) to your own rows by age / sex /
-#' comorbidity bucket from a reference cohort.
-#' @param df A data frame (at most 100,000 rows).
-#' @param scenario Scenario text.
-#' @param sample_size Reference cohort size.
-#' @param seed Seed.
-#' @param drugs Optional drug names.
-#' @param fresh Bypass the cache.
-#' @param timeout Seconds to allow for the stream.
-#' @return A `scelo_table` of the augmented rows with attributes `seed`, `failed`.
+#' Adds simulated outcome columns to your own rows, matching each row to
+#' simulated people of the same age, sex and health. A reference group of
+#' people is simulated under the scenario (as [sc_society()] does). Each of
+#' your rows then receives the typical outcomes of the simulated people in
+#' its bucket: ten-year age band, sex and comorbidity (existing illness). A
+#' row that states none of these gets the whole group's figures. Needs a
+#' running swarm (see [sc_connect()]).
+#' @param df Your rows, at most 100,000. Columns for age, sex and
+#'   comorbidity are used when present.
+#' @param scenario The event to simulate, in plain words.
+#' @param sample_size How many people to simulate as the reference group.
+#' @param seed The random seed; send back the one reported to reproduce the
+#'   run.
+#' @param drugs Drug names to pass to the simulation.
+#' @param fresh `TRUE` ignores cached answers and asks the models again.
+#' @param timeout Seconds to wait.
+#' @return A `scelo_table` of your rows with `sim_*` columns added.
+#'   `sim_bucket_match` says how closely each row was matched (the exact
+#'   bucket, or a coarser one when the exact bucket was empty). Attributes
+#'   `seed` and `failed`.
 #' @examples
 #' \dontrun{
 #' sc_augment(sc_sample("claims"), "fuel price shock", sample_size = 100)

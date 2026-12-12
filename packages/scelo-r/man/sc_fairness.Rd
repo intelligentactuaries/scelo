@@ -7,26 +7,65 @@
 sc_fairness(df, y, pred, group, threshold = 0.5)
 }
 \arguments{
-\item{df}{A data frame.}
+\item{df}{A data frame with one row per case (policy, applicant, claim).}
 
-\item{y}{Outcome column (0/1, logical, or yes / true strings).}
+\item{y}{Column holding what actually happened: 1 / 0, \code{TRUE} / \code{FALSE},
+or text, where \code{1}, \code{true}, \code{yes}, \code{y} and \code{t} (any case) count as 1
+and anything else as 0.}
 
-\item{pred}{Score or decision column.}
+\item{pred}{Column holding the model's output: either a decision already
+(only 0 and 1), or a score or probability. It is read as a score when
+any value lies strictly between 0 and 1 or above 1, and is then turned
+into a decision: 1 where the score is at or above \code{threshold}.}
 
-\item{group}{Protected-group column.}
+\item{group}{Column holding the group of each case (sex, province, age
+band). Its values are read as text labels.}
 
-\item{threshold}{Decision threshold for a score.}
+\item{threshold}{The score at or above which the decision is positive.
+Not used when \code{pred} is already a 0 / 1 decision.}
 }
 \value{
-A \code{scelo_table}, one row per group.
+A \code{scelo_table} with one row per group, in order of first
+appearance: the \code{group} column under its own name (the group's label);
+\code{n} (number of cases); \code{base_rate} (share of the group whose outcome
+\code{y} is 1); \code{selection_rate} (share of the group with a positive
+decision); \code{tpr} (true positive rate, TPR: the share of the group's
+outcome-1 cases that got a positive decision); \code{fpr} (false positive
+rate, FPR: the share of the group's outcome-0 cases that got a positive
+decision); \code{precision} (of the group's positive decisions, the share
+whose outcome was 1: calibration of the positive decision);
+\code{mean_score} (mean of \code{pred}); \code{disparate_impact} (the group's
+selection rate divided by the highest selection rate of any group, so 1
+for that group). The notes give the demographic parity gap, the lowest
+disparate impact and whether it passes the four-fifths rule, the
+equal-opportunity (TPR) gap and the equalised-odds FPR gap. The basis
+records the threshold.
 }
 \description{
-Per level of \code{group}: n, base rate, selection rate, disparate impact,
-TPR / FPR, precision (calibration of the positive decision) and the mean
-score, with the parity gaps in the notes. \code{pred} may be a probability /
-score (thresholded at \code{threshold}) or a 0/1 decision; \code{y} a 0/1 outcome.
-Disparate impact is each group's selection rate over the best-off
-group's (the four-fifths rule flags < 0.8).
+Compares how a score or a decision treats each group: how often each
+group is selected, and how often the decision is right or wrong for it.
+}
+\details{
+Use it to check a pricing, underwriting, claims or fraud model for
+unequal treatment of, say, the sexes or the provinces. The rows are split
+by \code{group}; in each group the decision (\code{pred}) is set against what
+actually happened (\code{y}), and the table gives one row per group with the
+measures listed under Value. The notes then state the gaps between the
+groups, which are the standard fairness tests:
+\itemize{
+\item demographic parity: every group is selected at the same rate (the gap
+is the highest selection rate minus the lowest);
+\item disparate impact: each group's selection rate divided by the highest
+group's. The four-fifths rule flags a ratio below 0.8;
+\item equal opportunity: among the cases whose outcome was 1, every group is
+selected at the same rate (the gap in the true positive rate);
+\item equalised odds: that, and the same among the cases whose outcome was 0
+(the gap in the false positive rate).
+}
+
+"Selected" means a positive decision, whatever that is in your data. If a
+positive decision is the bad one (flagged for investigation, declined),
+the group with the highest rate is the worst treated, not the best.
 }
 \examples{
 df <- data.frame(g = rep(c("a", "b"), 50), y = rep(c(0, 1, 1, 0), 25),

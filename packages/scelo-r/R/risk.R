@@ -30,13 +30,21 @@
 
 #' Value at risk and tail value at risk of a loss sample
 #'
-#' `sc_var()` is the p-quantile (type 7) of the sample; `sc_tvar()` (alias
-#' `sc_es()`, expected shortfall) the mean of the sample at or above that
-#' quantile. Missing values are dropped.
+#' `sc_var()` computes the value at risk (VaR) of a sample of losses: the
+#' loss that is exceeded only with probability 1 − p. It is the p-quantile of
+#' the sample, with linear interpolation between order statistics (quantile
+#' type 7, the R default). `sc_tvar()` computes the tail value at risk (TVaR,
+#' also called expected shortfall): the average loss in the worst 1 − p of
+#' cases, the mean of the sample values at or above the VaR, so it is never
+#' below the VaR and, unlike the VaR, it looks at how bad the tail is.
+#' `sc_es()` is another name for `sc_tvar()`. Missing values are dropped.
 #'
-#' @param x Losses.
-#' @param p Probability level (0.995 by default).
-#' @return A number (a vector when `p` is one).
+#' @param x The losses: simulated totals, a history, or any sample (larger =
+#'   worse).
+#' @param p Probability level between 0 and 1 (may be a vector). The default
+#'   0.995 is the 1-in-200-year level Solvency II uses.
+#' @return A number: the VaR or TVaR at level `p` (a vector, one per level,
+#'   when `p` is one).
 #' @examples
 #' x <- sc_simulate_losses("poisson", "lognormal", lam = 5, mu = 8, sigma = 1, n_sims = 2000)
 #' sc_var(x, 0.99)
@@ -120,15 +128,26 @@ sc_es <- sc_tvar
 
 #' Panjer recursion
 #'
-#' The aggregate pmf on the severity lattice for a poisson / negbin /
-#' binomial frequency (the (a, b, 0) class), given the discretised severity
-#' pmf (see [sc_aggregate_loss()], which builds the lattice for you).
+#' Computes the probability distribution of total claims by the Panjer
+#' recursion, from a claim-count distribution and a claim-size distribution
+#' already placed on an equally spaced grid. The total is
+#' S = X1 + ... + XN, with N the number of claims and X the size of one
+#' claim. The recursion is exact for a claim size that takes only the values
+#' 0, h, 2h, ... and a claim count that is Poisson, negative binomial or
+#' binomial (the (a, b, 0) class). [sc_aggregate_loss()] builds the grid for
+#' you and reports the risk measures; use `sc_panjer()` when you want the
+#' whole distribution.
 #'
-#' @param frequency "poisson", "negbin" or "binomial".
-#' @param severity Severity pmf on the lattice 0, h, 2h, ...
-#' @param ... Frequency parameters: `lam` (poisson), `r` and `beta`
-#'   (negbin, mean r * beta), `m` and `q` (binomial).
-#' @return The aggregate pmf, same length as `severity`.
+#' @param frequency Name of the claim-count distribution: `"poisson"`,
+#'   `"negbin"` (also `"nbinom"` or `"negative-binomial"`) or `"binomial"`.
+#' @param severity The claim-size probabilities on the grid: element j + 1 is
+#'   P(X = j·h). They should sum to 1. The result is on the same grid.
+#' @param ... The claim-count parameters by name: `lam` (Poisson mean); `r`
+#'   and `beta` (negative binomial, mean r·beta); `m` and `q` (binomial: m
+#'   risks, claim probability q).
+#' @return The probabilities of the total, same length as `severity`: element
+#'   s + 1 is P(S = s·h). Probability beyond the end of the grid is left out,
+#'   so a sum well below 1 means the grid is too short.
 #' @examples
 #' f <- c(0, 0.5, 0.3, 0.2, rep(0, 60))
 #' g <- sc_panjer("poisson", f, lam = 2)
@@ -216,26 +235,55 @@ sc_panjer <- function(frequency, severity, ...) {
 
 #' Aggregate loss distribution
 #'
-#' S = X1 + ... + XN for a named frequency and severity: mean, sd, and VaR /
-#' TVaR at the `quantiles`, by Panjer recursion (exact on a lattice of step
-#' `h`), FFT (same lattice, any frequency) or Monte Carlo.
+#' Computes the compound (aggregate) loss distribution for a named
+#' claim-count distribution and a named claim-size distribution, and reports
+#' its mean, standard deviation and tail measures. The total loss is
+#' S = X1 + ... + XN: N claims in the period (the frequency), each of size X
+#' (the severity), all independent. The table gives, at each probability
+#' level, the value at risk (VaR, the quantile of S) and the tail value at
+#' risk (TVaR, the mean of S at or above the VaR). The mean, standard
+#' deviation (sd) and coefficient of variation (CV) are in the notes.
 #'
-#' @param frequency poisson(`lam`) / negbin(`r`, `beta`) / binomial(`m`, `q`).
-#' @param severity lognormal(`mu`, `sigma`) / gamma(`alpha`, `theta`) /
-#'   pareto(`alpha`, `theta`, Lomax) / exponential(`theta`) / weibull(`shape`,
-#'   `scale`), or a numeric vector: an empirical severity sample.
-#' @param method "panjer", "fft" or "mc".
-#' @param h Lattice step; by default 20 mean aggregate losses spread over
-#'   `n` points.
-#' @param n Lattice points.
-#' @param n_sims Monte Carlo simulations (method "mc").
-#' @param seed Seed for method "mc" (`NULL` leaves the RNG alone).
-#' @param quantiles Probability levels for the VaR / TVaR rows.
-#' @param ... Frequency and severity parameters by name (`lam`, `r`, `beta`,
-#'   `m`, `q`; `mu`, `sigma`, `alpha`, `theta`, `shape`, `scale`, `rate`).
-#'   They come before the options so that `q = ` and `m = ` can never be
-#'   mistaken for `quantiles` or `method`: give the options by full name.
-#' @return A `scelo_table` of `p`, `VaR`, `TVaR` with attributes `mean` and `sd`.
+#' @param frequency The claim-count (frequency) distribution, by name, with
+#'   its parameters passed by name: `"poisson"` (`lam`, the mean number of
+#'   claims); `"negbin"`, also `"nbinom"` or `"negative-binomial"` (`r` and
+#'   `beta`, with mean r·beta and variance r·beta·(1+beta)); or `"binomial"`
+#'   (`m` risks, each claiming with probability `q`).
+#' @param severity The claim-size (severity) distribution, by name, with its
+#'   parameters passed by name (Loss Models notation): `"lognormal"` (`mu`
+#'   and `sigma`, the mean and standard deviation of ln X); `"gamma"` (shape
+#'   `alpha` and scale `theta`, mean alpha·theta); `"pareto"` (shape `alpha`
+#'   and scale `theta`: the Pareto type II or Lomax,
+#'   F(x) = 1 − (theta / (theta + x))^alpha, with mean theta / (alpha − 1));
+#'   `"exponential"` (mean `theta`, or `rate` = 1 / theta); or `"weibull"`
+#'   (`shape` and `scale`). A numeric vector of observed claim amounts may be
+#'   given instead of a name: the empirical distribution of that sample is
+#'   used.
+#' @param method How the distribution of S is computed: `"panjer"` (the
+#'   default), the Panjer recursion, exact once the severity is placed on a
+#'   grid (lattice) of step `h`; `"fft"`, the fast Fourier transform on the
+#'   same grid; or `"mc"`, Monte Carlo with `n_sims` simulated periods. Any
+#'   other value is refused.
+#' @param h Grid step, in the units of the claim amounts (`"panjer"` and
+#'   `"fft"`). Left `NULL`, it is set so that the `n` grid points span 20
+#'   times the mean total loss.
+#' @param n Number of grid points (`"panjer"` and `"fft"`). The grid runs
+#'   from 0 to (n − 1)·h.
+#' @param n_sims Number of simulated periods (`"mc"` only).
+#' @param seed Seed for R's random number generator (`"mc"` only), set with
+#'   `set.seed()` so the same call gives the same figures; `NULL` leaves the
+#'   generator alone.
+#' @param quantiles Probability levels for the rows of the table.
+#' @param ... The parameters of the two distributions, by name: `lam`, `r`,
+#'   `beta`, `m`, `q` for the frequency; `mu`, `sigma`, `alpha`, `theta`,
+#'   `shape`, `scale`, `rate` for the severity. They come before the options
+#'   so that `q = ` and `m = ` can never be mistaken for `quantiles` or
+#'   `method`: give the options by full name.
+#' @return A `scelo_table` with one row per level and columns `p` (the
+#'   probability level), `VaR` and `TVaR`. The note gives the mean, sd and CV
+#'   of S, also kept in the attributes `mean` and `sd`. The basis line names
+#'   the method and the grid; it says `WARNING lattice too short` when less
+#'   than 99.9 % of the probability fits on the grid: raise `n` or `h`.
 #' @examples
 #' a <- sc_aggregate_loss("poisson", "lognormal", lam = 5, mu = 8, sigma = 1, h = 100, n = 1024)
 #' a
@@ -250,6 +298,8 @@ sc_aggregate_loss <- function(frequency = "poisson", severity = "lognormal", ...
     fk <- sp$freq
     sk <- sp$sev
     n <- as.integer(n)
+    method <- tolower(as.character(method)[1])
+    if (!method %in% c("fft", "panjer", "mc")) stop(sprintf("method must be 'fft', 'panjer' or 'mc', not '%s'", method), call. = FALSE)
     if (method == "mc") {
       if (!is.null(seed)) set.seed(seed)
       N <- .sc_sample_freq(frequency, fk, n_sims)
@@ -300,11 +350,19 @@ sc_aggregate_loss <- function(frequency = "poisson", severity = "lognormal", ...
 
 #' Simulated aggregate annual losses
 #'
-#' One aggregate loss per simulation for the frequency × severity model of
-#' [sc_aggregate_loss()], using R's RNG (`set.seed(seed)`).
+#' Simulates total losses for a named claim-count distribution and a named
+#' claim-size distribution: one total per simulated year. Each simulation
+#' draws a number of claims N, then N claim sizes, and adds them up. Feed the
+#' result to [sc_var()] and [sc_tvar()], or use [sc_aggregate_loss()] for the
+#' risk measures in one call. Uses R's random number generator
+#' (`set.seed(seed)`).
 #'
 #' @inheritParams sc_aggregate_loss
-#' @return A numeric vector of length `n_sims`.
+#' @param n_sims Number of simulated years.
+#' @param seed Seed for R's random number generator, set with `set.seed()` so
+#'   the same call gives the same losses; `NULL` leaves the generator alone.
+#' @return A numeric vector of length `n_sims`: the simulated total loss of
+#'   each year.
 #' @examples
 #' S <- sc_simulate_losses("poisson", "lognormal", lam = 5, mu = 8, sigma = 1, n_sims = 1000)
 #' mean(S)
@@ -321,9 +379,15 @@ sc_simulate_losses <- function(frequency = "poisson", severity = "lognormal", ..
 
 #' Lognormal parameters from a mean and sd
 #'
-#' @param mean Mean of the lognormal.
-#' @param sd Standard deviation.
-#' @return `c(mu = , sigma = )`.
+#' Converts the mean and standard deviation of a lognormal amount into the
+#' parameters μ and σ the lognormal is written with: σ² = ln(1 + (sd / mean)²)
+#' and μ = ln(mean) − σ² / 2. These are the `mu` and `sigma` that
+#' [sc_aggregate_loss()] and [sc_simulate_losses()] take for a `"lognormal"`
+#' severity.
+#'
+#' @param mean Mean of the amount itself (not of its logarithm), above 0.
+#' @param sd Standard deviation of the amount itself.
+#' @return `c(mu = , sigma = )`: the mean and standard deviation of ln X.
 #' @examples
 #' sc_lognormal_params(1000, 500)
 #' @export
@@ -333,6 +397,7 @@ sc_lognormal_params <- function(mean, sd) {
 }
 
 .sc_mle <- function(dist, x) {
+  dist <- tolower(dist)
   n <- length(x)
   lx <- log(x)
   if (dist == "lognormal") {
@@ -386,15 +451,28 @@ sc_lognormal_params <- function(mean, sd) {
 
 #' Maximum-likelihood severity fits
 #'
-#' Fits of the usual severity families to a positive sample, ranked by AIC,
-#' with the parameters in Loss Models notation (lognormal mu sigma, gamma
-#' alpha theta, pareto alpha theta, weibull shape scale, exponential theta),
-#' the log-likelihood and a Kolmogorov-Smirnov distance.
+#' Fits claim-size (severity) distributions to a sample of amounts by maximum
+#' likelihood and ranks them, best fit first. Each named distribution is
+#' fitted to the positive values of `x`; the table is sorted by the Akaike
+#' information criterion (AIC = 2k − 2·log-likelihood, k parameters; lower is
+#' better) and also shows the Kolmogorov-Smirnov (KS) distance, the largest
+#' gap between the sample's and the fitted distribution function (smaller is
+#' better).
 #'
-#' @param x A sample (non-positive and missing values are dropped).
-#' @param dists Families to fit.
-#' @return A `scelo_table` with `distribution`, `params`, `loglik`, `aic`,
-#'   `ks` and one `p_<name>` column per parameter.
+#' @param x The sample, for example claim amounts. Missing and non-positive
+#'   values are dropped; at least 5 positive values are needed.
+#' @param dists Which distributions to fit, by name (capitals ignored), with the
+#'   parameters each reports (Loss Models notation): `"lognormal"` (`mu`,
+#'   `sigma`: mean and standard deviation of ln X); `"gamma"` (shape `alpha`,
+#'   scale `theta`); `"pareto"` (shape `alpha`, scale `theta`: Pareto type
+#'   II, Lomax); `"weibull"` (`shape`, `scale`); `"exponential"` (mean
+#'   `theta`). All five by default. A name that is not one of these gives a
+#'   row marked `failed`.
+#' @return A `scelo_table` with one row per distribution, best AIC first, and
+#'   columns `distribution`, `params` (the fitted parameters as text),
+#'   `loglik` (log-likelihood), `aic`, `ks` and one `p_<name>` column per
+#'   parameter (`p_mu`, `p_sigma`, `p_alpha`, `p_theta`, `p_shape`,
+#'   `p_scale`), `NA` where a distribution does not have that parameter.
 #' @examples
 #' sc_fit(rlnorm(300, 8, 1))
 #' @export
@@ -437,18 +515,34 @@ sc_fit <- function(x, dists = c("lognormal", "gamma", "pareto", "weibull", "expo
 
 #' Buhlmann-Straub credibility by group
 #'
-#' Z = n / (n + K) with K = EPV / VHM, credibility premium Z * mean_g +
-#' (1 - Z) * mu. `value` is the per-record observation (loss ratio, claim
-#' count, ...), `weight` the exposure (1 when absent: plain Buhlmann). Groups
-#' with one record get Z from the collective K like the rest. `sc_buhlmann()`
-#' is an alias.
+#' Computes Buhlmann-Straub credibility premiums by group: blends each
+#' group's own average with the overall average, trusting a group more the
+#' more exposure it has. Credibility premium = Z * (group mean) +
+#' (1 - Z) * mu, where mu is the overall weighted mean and the credibility
+#' factor is Z = w / (w + K) for a group with total weight w. K = EPV / VHM:
+#' the expected process variance (EPV, the variation within groups) over the
+#' variance of hypothetical means (VHM, the variation between the groups'
+#' true means), both estimated from the data. `sc_buhlmann()` is another
+#' name for this function.
 #'
-#' @param df A data frame.
-#' @param group Group column (inferred by alias when `NULL`).
-#' @param value Observation column (first numeric column when `NULL`).
-#' @param weight Exposure column, or `NULL` for unit weights.
-#' @return A `scelo_table` with the group column, `n`, `weight`, `mean`, `Z`,
-#'   `credibility_premium`, largest weight first; EPV / VHM / K in the basis.
+#' @param df A data frame with one row per observation, for example one per
+#'   group per year.
+#' @param group Name of the column that names the group (risk class, region,
+#'   scheme). Left `NULL`, the first column named like `group`, `segment`,
+#'   `class`, `cohort`, `risk_class`, `region` or `band` is used.
+#' @param value Name of the numeric column holding the observation to be made
+#'   credible: a loss ratio, a claim frequency, a cost per unit of exposure.
+#'   Left `NULL`, the first numeric column that is not the group or the
+#'   weight is used.
+#' @param weight Name of the column holding the exposure behind each
+#'   observation (premium, policy-years, lives). Left `NULL`, every row has
+#'   weight 1, which is the plain Buhlmann model.
+#' @return A `scelo_table` with one row per group, largest weight first: the
+#'   group column, `n` (rows), `weight` (total exposure), `mean` (the group's
+#'   weighted mean), `Z` (credibility factor, 0 to 1) and
+#'   `credibility_premium`. The basis line gives mu, EPV, VHM and K. When the
+#'   groups cannot be told apart from noise (VHM at or below 0), Z is 0 for
+#'   every group and each premium is mu.
 #' @examples
 #' df <- data.frame(group = rep(c("A", "B", "C"), c(6, 4, 2)),
 #'                  lr = c(0.7, 0.8, 0.65, 0.75, 0.7, 0.72, 0.9, 0.95, 0.85, 0.88, 0.5, 0.55))
@@ -506,16 +600,27 @@ sc_buhlmann <- sc_credibility
 
 #' Limited-fluctuation (classical) credibility
 #'
-#' Full-credibility standard n0 = (z / k)^2 * (1 + cv^2) claims for
-#' probability `p` within `k`; `Z = min(1, sqrt(n / n0))` when `partial`.
-#' `sc_full_credibility()` returns n0 itself.
+#' `sc_limited_fluctuation()` computes limited-fluctuation (classical)
+#' credibility: how much weight a claims experience of `n` claims deserves.
+#' The experience is fully credible when it has at least
+#' n0 = (z / k)^2 * (1 + cv^2) claims, where z is the standard normal
+#' quantile at (1 + p) / 2: enough for the observed result to be within k of
+#' its expected value, either way, with probability p. With fewer claims the
+#' credibility factor follows the square-root rule
+#' `Z = min(1, sqrt(n / n0))`. `sc_full_credibility()` returns the
+#' full-credibility standard n0 itself (about 1,082 claims at the defaults).
 #'
-#' @param n Observed claim count.
-#' @param p Probability.
-#' @param k Tolerance (relative).
-#' @param cv Severity coefficient of variation (`NULL` for counts only).
-#' @param partial Return Z (`TRUE`) or the standard n0 (`FALSE`).
-#' @return A number.
+#' @param n Number of claims in the experience.
+#' @param p Probability with which the result must fall within the tolerance.
+#' @param k Tolerance, as a fraction of the expected value (0.05 = within
+#'   5 %).
+#' @param cv Coefficient of variation (standard deviation / mean) of the
+#'   claim size, when total claim amounts are being made credible. Left
+#'   `NULL`, the standard is for claim counts only.
+#' @param partial `TRUE` (the default) returns the credibility factor Z for
+#'   `n` claims. `FALSE` returns the full-credibility standard n0 (`n` is not
+#'   used).
+#' @return A number: Z between 0 and 1, or the number of claims n0.
 #' @examples
 #' sc_full_credibility(0.9, 0.05)
 #' sc_limited_fluctuation(270.5, p = 0.9, k = 0.05)
@@ -536,11 +641,19 @@ sc_full_credibility <- function(p = 0.9, k = 0.05, cv = NULL) sc_limited_fluctua
 
 #' Solvency II standard-formula correlation matrices
 #'
-#' `SC_SII_LIFE_CORR`: life underwriting (Delegated Regulation Annex IV);
-#' `SC_SII_NONLIFE_CORR`: non-life underwriting sub-modules;
-#' `SC_SII_BSCR_CORR`: BSCR top level (market, counterparty default, life,
-#' health, non-life).
-#' @format Square numeric matrices with module names as dimnames.
+#' The correlations the Solvency II (SII) standard formula uses to combine
+#' capital charges, for [sc_aggregate_scr()].
+#' `SC_SII_LIFE_CORR`: between the life underwriting risks (Delegated
+#' Regulation Annex IV): `mortality`, `longevity`, `disability`, `lapse`,
+#' `expense`, `revision`, `cat` (catastrophe). It is the default matrix of
+#' [sc_aggregate_scr()].
+#' `SC_SII_NONLIFE_CORR`: between the non-life underwriting sub-modules:
+#' `premium_reserve` (premium and reserve risk), `lapse`, `cat`.
+#' `SC_SII_BSCR_CORR`: between the risk modules of the basic solvency capital
+#' requirement (BSCR): `market`, `default` (counterparty default), `life`,
+#' `health`, `non_life`.
+#' @format Square numeric matrices with the module names as row and column
+#'   names.
 #' @export
 SC_SII_LIFE_CORR <- .sc_corr_matrix(c(
   1, -0.25, 0.25, 0, 0.25, 0, 0.25,
@@ -568,17 +681,28 @@ SC_SII_BSCR_CORR <- .sc_corr_matrix(c(
 
 #' Square-root capital aggregation
 #'
-#' SCR = sqrt(v' rho v) of module capital charges with a correlation matrix
-#' (default: the SII life matrix). Modules absent from the matrix are treated
-#' as uncorrelated with the rest (rho = 0); the table shows each module's
-#' charge, its marginal (Euler) contribution v_i * (rho v)_i / SCR and the
+#' Combines the capital charges of several risks into one solvency capital
+#' requirement (SCR), allowing for the correlations between them.
+#' SCR = sqrt(v' rho v), where v holds the charge of each risk module and rho
+#' is their correlation matrix: the square-root formula of the Solvency II
+#' (SII) standard formula. Because the risks are not perfectly correlated the
+#' SCR is below the plain sum of the charges; the difference is the
 #' diversification benefit.
 #'
-#' @param modules Named numeric vector (or named list) of capital charges.
-#' @param corr Correlation matrix (or data frame) with module names as
-#'   dimnames; `NULL` for [SC_SII_LIFE_CORR].
-#' @return A `scelo_table` with `module`, `charge`, `marginal`, `share` and
-#'   the rows `sum`, `SCR`, `diversification`.
+#' @param modules The capital charge of each module, by name: a named numeric
+#'   vector or named list, for example
+#'   `c(mortality = 100, lapse = 200, expense = 80)`.
+#' @param corr Correlation matrix (or data frame) with the module names as
+#'   row and column names. Left `NULL`, [SC_SII_LIFE_CORR] is used
+#'   (mortality, longevity, disability, lapse, expense, revision, cat);
+#'   [SC_SII_NONLIFE_CORR] and [SC_SII_BSCR_CORR] are also provided. A module
+#'   whose name is not in the matrix is treated as uncorrelated with the
+#'   others.
+#' @return A `scelo_table` with one row per module and columns `module`,
+#'   `charge`, `marginal` (the module's Euler contribution
+#'   v_i * (rho v)_i / SCR; these sum to the SCR) and `share` (marginal /
+#'   SCR), followed by the rows `sum` (the undiversified total), `SCR` and
+#'   `diversification` (SCR − sum, negative when there is a benefit).
 #' @examples
 #' sc_aggregate_scr(c(mortality = 100, longevity = 50, lapse = 200, expense = 80, cat = 40))
 #' @export

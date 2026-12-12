@@ -17,37 +17,66 @@ sc_aggregate_loss(
 )
 }
 \arguments{
-\item{frequency}{poisson(\code{lam}) / negbin(\code{r}, \code{beta}) / binomial(\code{m}, \code{q}).}
+\item{frequency}{The claim-count (frequency) distribution, by name, with
+its parameters passed by name: \code{"poisson"} (\code{lam}, the mean number of
+claims); \code{"negbin"}, also \code{"nbinom"} or \code{"negative-binomial"} (\code{r} and
+\code{beta}, with mean r·beta and variance r·beta·(1+beta)); or \code{"binomial"}
+(\code{m} risks, each claiming with probability \code{q}).}
 
-\item{severity}{lognormal(\code{mu}, \code{sigma}) / gamma(\code{alpha}, \code{theta}) /
-pareto(\code{alpha}, \code{theta}, Lomax) / exponential(\code{theta}) / weibull(\code{shape},
-\code{scale}), or a numeric vector: an empirical severity sample.}
+\item{severity}{The claim-size (severity) distribution, by name, with its
+parameters passed by name (Loss Models notation): \code{"lognormal"} (\code{mu}
+and \code{sigma}, the mean and standard deviation of ln X); \code{"gamma"} (shape
+\code{alpha} and scale \code{theta}, mean alpha·theta); \code{"pareto"} (shape \code{alpha}
+and scale \code{theta}: the Pareto type II or Lomax,
+F(x) = 1 − (theta / (theta + x))^alpha, with mean theta / (alpha − 1));
+\code{"exponential"} (mean \code{theta}, or \code{rate} = 1 / theta); or \code{"weibull"}
+(\code{shape} and \code{scale}). A numeric vector of observed claim amounts may be
+given instead of a name: the empirical distribution of that sample is
+used.}
 
-\item{...}{Frequency and severity parameters by name (\code{lam}, \code{r}, \code{beta},
-\code{m}, \code{q}; \code{mu}, \code{sigma}, \code{alpha}, \code{theta}, \code{shape}, \code{scale}, \code{rate}).
-They come before the options so that \verb{q = } and \verb{m = } can never be
-mistaken for \code{quantiles} or \code{method}: give the options by full name.}
+\item{...}{The parameters of the two distributions, by name: \code{lam}, \code{r},
+\code{beta}, \code{m}, \code{q} for the frequency; \code{mu}, \code{sigma}, \code{alpha}, \code{theta},
+\code{shape}, \code{scale}, \code{rate} for the severity. They come before the options
+so that \verb{q = } and \verb{m = } can never be mistaken for \code{quantiles} or
+\code{method}: give the options by full name.}
 
-\item{method}{"panjer", "fft" or "mc".}
+\item{method}{How the distribution of S is computed: \code{"panjer"} (the
+default), the Panjer recursion, exact once the severity is placed on a
+grid (lattice) of step \code{h}; \code{"fft"}, the fast Fourier transform on the
+same grid; or \code{"mc"}, Monte Carlo with \code{n_sims} simulated periods. Any
+other value is refused.}
 
-\item{h}{Lattice step; by default 20 mean aggregate losses spread over
-\code{n} points.}
+\item{h}{Grid step, in the units of the claim amounts (\code{"panjer"} and
+\code{"fft"}). Left \code{NULL}, it is set so that the \code{n} grid points span 20
+times the mean total loss.}
 
-\item{n}{Lattice points.}
+\item{n}{Number of grid points (\code{"panjer"} and \code{"fft"}). The grid runs
+from 0 to (n − 1)·h.}
 
-\item{n_sims}{Monte Carlo simulations (method "mc").}
+\item{n_sims}{Number of simulated periods (\code{"mc"} only).}
 
-\item{seed}{Seed for method "mc" (\code{NULL} leaves the RNG alone).}
+\item{seed}{Seed for R's random number generator (\code{"mc"} only), set with
+\code{set.seed()} so the same call gives the same figures; \code{NULL} leaves the
+generator alone.}
 
-\item{quantiles}{Probability levels for the VaR / TVaR rows.}
+\item{quantiles}{Probability levels for the rows of the table.}
 }
 \value{
-A \code{scelo_table} of \code{p}, \code{VaR}, \code{TVaR} with attributes \code{mean} and \code{sd}.
+A \code{scelo_table} with one row per level and columns \code{p} (the
+probability level), \code{VaR} and \code{TVaR}. The note gives the mean, sd and CV
+of S, also kept in the attributes \code{mean} and \code{sd}. The basis line names
+the method and the grid; it says \verb{WARNING lattice too short} when less
+than 99.9 \% of the probability fits on the grid: raise \code{n} or \code{h}.
 }
 \description{
-S = X1 + ... + XN for a named frequency and severity: mean, sd, and VaR /
-TVaR at the \code{quantiles}, by Panjer recursion (exact on a lattice of step
-\code{h}), FFT (same lattice, any frequency) or Monte Carlo.
+Computes the compound (aggregate) loss distribution for a named
+claim-count distribution and a named claim-size distribution, and reports
+its mean, standard deviation and tail measures. The total loss is
+S = X1 + ... + XN: N claims in the period (the frequency), each of size X
+(the severity), all independent. The table gives, at each probability
+level, the value at risk (VaR, the quantile of S) and the tail value at
+risk (TVaR, the mean of S at or above the VaR). The mean, standard
+deviation (sd) and coefficient of variation (CV) are in the notes.
 }
 \examples{
 a <- sc_aggregate_loss("poisson", "lognormal", lam = 5, mu = 8, sigma = 1, h = 100, n = 1024)

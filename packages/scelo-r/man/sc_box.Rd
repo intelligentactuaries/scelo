@@ -7,13 +7,26 @@
 sc_box(x)
 }
 \arguments{
-\item{x}{Numbers.}
+\item{x}{A numeric vector. \code{NA} and infinite values are left out.}
 }
 \value{
-A list, or \code{NULL} when empty.
+\code{NULL} when there is no usable number. Otherwise a list with \code{lo}
+and \code{hi} (the whisker ends), \code{q1}, \code{median}, \code{q3}, \code{lo_fence},
+\code{hi_fence}, \code{iqr} and \code{outliers} (the sorted values outside the
+fences).
 }
 \description{
-Whiskers \verb{lo q1 median q3 hi}, fences and the outliers outside them. With
-IQR = 0 (at least half the values identical) no outlier classification is
-made and the whiskers span the range.
+Computes the numbers a box plot is drawn from: quartiles, whiskers,
+fences and the outliers beyond them. This is Tukey's rule. The
+interquartile range (IQR) is q3 - q1; the fences sit 1.5 IQR below q1 and
+above q3; values outside the fences are outliers and the whiskers end at
+the most extreme values inside them.
+}
+\details{
+When the IQR is 0 (at least half the values are identical) the fences
+would fall on the quartiles and flag everything else, so no outliers are
+reported and the whiskers span the whole range.
+}
+\examples{
+sc_box(c(1, 2, 3, 4, 100))$outliers
 }

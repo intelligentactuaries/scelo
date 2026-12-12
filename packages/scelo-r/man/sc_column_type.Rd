@@ -7,14 +7,30 @@
 sc_column_type(col)
 }
 \arguments{
-\item{col}{A vector.}
+\item{col}{A vector (one column of a data frame).}
 }
 \value{
-A string.
+One string:
+\itemize{
+\item \code{"bool"}: a logical vector.
+\item \code{"number"}: a numeric vector, or a text vector in which at least
+80 \% of the non-missing cells are numbers or number text (\code{"12"},
+\code{"3.5"}; not \code{"007"}, \code{"R 12"} or \code{"12\%"}).
+\item \code{"date"}: a \code{Date} or \code{POSIXt} vector, or a text vector in which at
+least 80 \% of a probe of up to 200 text cells (and at least 8) are
+ISO dates, year first: \code{2024-01-31} or \code{2024/01/31}, with or without
+a time. Other date layouts (\code{31/01/2024}) count as strings until
+\code{\link[=sc_clean]{sc_clean()}} parses them.
+\item \code{"string"}: anything else, including a column with no values.
+}
 }
 \description{
-\code{number} / \code{date} / \code{string} / \code{bool} under the IDE's rules: a column is
-numeric when at least 80 \% of its non-missing cells are numbers (or
-strictly numeric strings), a date when at least 80 \% of a probe of up to
-200 string cells (and at least 8) are unambiguous ISO dates.
+Decides what kind of data a column holds, by Scelo's rules: number, date,
+string or bool. Scelo types a column by what most of its cells are, not
+by its R class alone, so a character column that is nearly all numbers is
+still treated as numeric. Missing cells (\code{NA} or empty string) are
+ignored.
+}
+\examples{
+sc_column_type(c("1", "2", "3", "4", "n/a?"))
 }

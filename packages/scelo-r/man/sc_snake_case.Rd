@@ -2,20 +2,26 @@
 % Please edit documentation in R/clean.R
 \name{sc_snake_case}
 \alias{sc_snake_case}
-\title{snake_case a header}
+\title{Turn names into snake_case}
 \usage{
 sc_snake_case(name)
 }
 \arguments{
-\item{name}{Character vector of names.}
+\item{name}{Character vector of names, typically column headers.}
 }
 \value{
-A character vector, \code{NA} where nothing changes.
+A character vector of the same length: the snake_case name, or \code{NA}
+where the name is already in that form or nothing is left of it.
 }
 \description{
-\code{"Customer Name"} becomes \code{customer_name}, \code{camelCaseHeader} becomes
-\code{camel_case_header}; \code{NA} when the result is empty or unchanged.
+Converts each name to lower-case words joined by underscores: \code{"Customer Name"} becomes \code{customer_name}. Quote marks are removed; a capital that
+follows a lower-case letter or a digit starts a new word (\code{premiumZAR}
+becomes \code{premium_zar}); spaces, hyphens, dots, slashes and brackets become
+one underscore; underscores at either end are dropped; the result is
+lower-cased. Other punctuation (\verb{\%}, \verb{#}, \code{&}) is kept. This is the rule
+behind \code{\link[=sc_snake_names]{sc_snake_names()}} and the \code{"rename-snake-case"} step of
+\code{\link[=sc_clean]{sc_clean()}}.
 }
 \examples{
-sc_snake_case(c("Customer Name", "camelCaseHeader", "already_snake"))
+sc_snake_case(c("Customer Name", "premiumZAR", "already_snake"))
 }

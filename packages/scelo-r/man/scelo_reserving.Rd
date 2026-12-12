@@ -16,15 +16,39 @@
 \item{...}{Passed on to the table's print method; ignored by \code{summary()}.}
 }
 \value{
-\code{print()} returns \code{x} invisibly; \code{summary()} a one-row data frame.
+\code{print()} returns \code{x} invisibly; \code{summary()} a one-row data frame
+with \code{method}, \code{latest}, \code{ultimate}, \code{ibnr} and, where the method has
+one, \code{se} and \code{cv}.
 }
 \description{
-Every reserving method returns a \code{scelo_reserving} list: \code{method}, \code{table}
-(the per-origin \code{scelo_table} with an \code{origin} column and a \code{total} row),
-\code{ibnr}, \code{ultimate}, \code{latest}, \code{factors}, \code{cdf}, \code{se}, \code{cv} and \code{detail}.
-Printing shows the headline line then the table; \code{summary()} gives a
-one-row data frame (method, latest, ultimate, ibnr and, where the method
-has one, se and cv).
+Holds what a reserving method returns: the per-origin table and the book
+totals. \code{\link[=sc_chain_ladder]{sc_chain_ladder()}}, \code{\link[=sc_mack]{sc_mack()}}, \code{\link[=sc_bf]{sc_bf()}}, \code{\link[=sc_cape_cod]{sc_cape_cod()}} and
+\code{\link[=sc_bootstrap]{sc_bootstrap()}} all return a \code{scelo_reserving} list with these elements:
+}
+\details{
+\itemize{
+\item \code{method}: \code{"chain-ladder"}, \code{"mack"}, \code{"bornhuetter-ferguson"},
+\code{"cape-cod"} or \code{"bootstrap"};
+\item \code{table}: a \code{scelo_table} with one row per origin and a \code{total} row:
+\code{origin}, \code{latest} (cumulative amount to date), \code{cdf} (cumulative
+development factor to ultimate at the origin's latest lag),
+\code{pct_developed} (1 / cdf), \code{ultimate}, \code{ibnr}, plus the method's own
+columns;
+\item \code{ibnr}: the total reserve, ultimate − latest summed over the origins;
+\item \code{ultimate}, \code{latest}: the totals of the ultimates and of the latest
+diagonal;
+\item \code{factors}: the selected link ratios, one per development step;
+\item \code{cdf}: the cumulative development factors to ultimate, one per lag;
+\item \code{se}, \code{cv}: the standard error of the total reserve and its coefficient
+of variation (se / ibnr), for the methods that give one (Mack,
+bootstrap), otherwise \code{NULL};
+\item \code{detail}: the method's working figures (see each method).
+}
+
+IBNR (incurred but not reported) here means ultimate minus the latest
+diagonal: on a paid triangle that is the whole outstanding reserve, on an
+incurred triangle it is the pure IBNR. Printing shows a headline, then
+the table; \code{summary()} gives the headline figures as a one-row data frame.
 }
 \examples{
 cl <- sc_chain_ladder(sc_sample("claims"))

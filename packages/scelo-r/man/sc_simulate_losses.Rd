@@ -13,27 +13,45 @@ sc_simulate_losses(
 )
 }
 \arguments{
-\item{frequency}{poisson(\code{lam}) / negbin(\code{r}, \code{beta}) / binomial(\code{m}, \code{q}).}
+\item{frequency}{The claim-count (frequency) distribution, by name, with
+its parameters passed by name: \code{"poisson"} (\code{lam}, the mean number of
+claims); \code{"negbin"}, also \code{"nbinom"} or \code{"negative-binomial"} (\code{r} and
+\code{beta}, with mean r·beta and variance r·beta·(1+beta)); or \code{"binomial"}
+(\code{m} risks, each claiming with probability \code{q}).}
 
-\item{severity}{lognormal(\code{mu}, \code{sigma}) / gamma(\code{alpha}, \code{theta}) /
-pareto(\code{alpha}, \code{theta}, Lomax) / exponential(\code{theta}) / weibull(\code{shape},
-\code{scale}), or a numeric vector: an empirical severity sample.}
+\item{severity}{The claim-size (severity) distribution, by name, with its
+parameters passed by name (Loss Models notation): \code{"lognormal"} (\code{mu}
+and \code{sigma}, the mean and standard deviation of ln X); \code{"gamma"} (shape
+\code{alpha} and scale \code{theta}, mean alpha·theta); \code{"pareto"} (shape \code{alpha}
+and scale \code{theta}: the Pareto type II or Lomax,
+F(x) = 1 − (theta / (theta + x))^alpha, with mean theta / (alpha − 1));
+\code{"exponential"} (mean \code{theta}, or \code{rate} = 1 / theta); or \code{"weibull"}
+(\code{shape} and \code{scale}). A numeric vector of observed claim amounts may be
+given instead of a name: the empirical distribution of that sample is
+used.}
 
-\item{...}{Frequency and severity parameters by name (\code{lam}, \code{r}, \code{beta},
-\code{m}, \code{q}; \code{mu}, \code{sigma}, \code{alpha}, \code{theta}, \code{shape}, \code{scale}, \code{rate}).
-They come before the options so that \verb{q = } and \verb{m = } can never be
-mistaken for \code{quantiles} or \code{method}: give the options by full name.}
+\item{...}{The parameters of the two distributions, by name: \code{lam}, \code{r},
+\code{beta}, \code{m}, \code{q} for the frequency; \code{mu}, \code{sigma}, \code{alpha}, \code{theta},
+\code{shape}, \code{scale}, \code{rate} for the severity. They come before the options
+so that \verb{q = } and \verb{m = } can never be mistaken for \code{quantiles} or
+\code{method}: give the options by full name.}
 
-\item{n_sims}{Monte Carlo simulations (method "mc").}
+\item{n_sims}{Number of simulated years.}
 
-\item{seed}{Seed for method "mc" (\code{NULL} leaves the RNG alone).}
+\item{seed}{Seed for R's random number generator, set with \code{set.seed()} so
+the same call gives the same losses; \code{NULL} leaves the generator alone.}
 }
 \value{
-A numeric vector of length \code{n_sims}.
+A numeric vector of length \code{n_sims}: the simulated total loss of
+each year.
 }
 \description{
-One aggregate loss per simulation for the frequency × severity model of
-\code{\link[=sc_aggregate_loss]{sc_aggregate_loss()}}, using R's RNG (\code{set.seed(seed)}).
+Simulates total losses for a named claim-count distribution and a named
+claim-size distribution: one total per simulated year. Each simulation
+draws a number of claims N, then N claim sizes, and adds them up. Feed the
+result to \code{\link[=sc_var]{sc_var()}} and \code{\link[=sc_tvar]{sc_tvar()}}, or use \code{\link[=sc_aggregate_loss]{sc_aggregate_loss()}} for the
+risk measures in one call. Uses R's random number generator
+(\code{set.seed(seed)}).
 }
 \examples{
 S <- sc_simulate_losses("poisson", "lognormal", lam = 5, mu = 8, sigma = 1, n_sims = 1000)

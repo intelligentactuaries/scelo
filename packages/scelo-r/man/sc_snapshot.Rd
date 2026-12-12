@@ -13,19 +13,29 @@ sc_restore(name)
 sc_snapshots()
 }
 \arguments{
-\item{df}{A data frame.}
+\item{df}{The data frame to keep.}
 
-\item{name}{Snapshot name.}
+\item{name}{The snapshot's name (used as the file name; \code{sc_restore()}
+takes the same name).}
 }
 \value{
-\code{sc_snapshot()} the file path (invisibly); \code{sc_restore()} the data
-frame; \code{sc_snapshots()} a data frame of \code{name}, \code{at}, \code{rows}, \code{cols}, \code{hash}.
+\code{sc_snapshot()} the path of the RDS file written (invisibly);
+\code{sc_restore()} the saved data frame (an error when there is no snapshot
+of that name); \code{sc_snapshots()} a data frame with one row per snapshot:
+\code{name}, \code{at} (when it was saved, UTC), \code{rows}, \code{cols} and \code{hash} (the
+content hash of the saved frame).
 }
 \description{
-\code{sc_snapshot()} keeps a copy under \verb{~/.scelo/snapshots} (or
-\verb{$SCELO_HOME/snapshots}) as RDS with a JSON sidecar (name, time, rows,
-cols, hash) so a step can be undone later; \code{sc_restore()} loads one back
-(RDS, or a CSV written by the Python package); \code{sc_snapshots()} lists them.
+\code{sc_snapshot()} saves a named copy of a data frame on disk so that you
+can come back to it later (an undo point before a risky step);
+\code{sc_restore()} loads one back; \code{sc_snapshots()} lists them.
+}
+\details{
+Snapshots live in \verb{~/.scelo/snapshots}, or in \verb{$SCELO_HOME/snapshots}
+when the \code{SCELO_HOME} environment variable is set. Each is an RDS file
+with a small JSON file beside it (name, time, rows, columns, content
+hash). Saving under a name that exists replaces that snapshot.
+\code{sc_restore()} also reads a snapshot the Python package saved as CSV.
 }
 \examples{
 Sys.setenv(SCELO_HOME = tempdir())

@@ -7,15 +7,21 @@
 sc_forward_rates(zeros, tenors = NULL)
 }
 \arguments{
-\item{zeros}{Zero rates.}
+\item{zeros}{Zero rates (spot rates, annual-compound) as decimals, in
+tenor order.}
 
-\item{tenors}{Their tenors (default 1, 2, ...).}
+\item{tenors}{The tenor of each rate, in years. Left \code{NULL}: 1, 2, 3, ...}
 }
 \value{
-A named numeric vector (names: tenors).
+A named numeric vector (names: tenors): the forward rate for the
+period ending at that tenor.
 }
 \description{
-One-period forward rates implied by annual-compound zero rates.
+Derives the forward rates implied by a set of zero rates: the rate for
+each period between two consecutive tenors. With discount factors
+P_t = (1 + z_t)^(−t), the forward rate from the previous tenor s to t is
+(P_s / P_t)^(1/(t−s)) − 1, annual-compound. The first one runs from time
+0, so it equals the first zero rate.
 }
 \examples{
 sc_forward_rates(c(0.03, 0.035, 0.04))

@@ -2,28 +2,40 @@
 % Please edit documentation in R/combine.R
 \name{sc_combine}
 \alias{sc_combine}
-\title{Combine datasets the way the IDE does}
+\title{Combine datasets into one}
 \usage{
 sc_combine(base, ..., key = NULL, how = NULL)
 }
 \arguments{
-\item{base}{The first data frame.}
+\item{base}{The first data frame, or all of them as one list.}
 
-\item{...}{Further data frames, combined one at a time.}
+\item{...}{The data frames to add, in order. Any number.}
 
-\item{key}{Join key to force.}
+\item{key}{The key column for the joins. \code{NULL} lets each join pick its
+own (see \code{\link[=sc_join]{sc_join()}}). A vector gives one key per added dataset.}
 
-\item{how}{\code{"append"}, \code{"join"} / \code{"join-left"} / \code{"left"}, \code{"inner"} /
-\code{"join-inner"}, or \code{NULL} to let each step be suggested.}
+\item{how}{What to do at each step. \code{NULL} (the default) chooses each
+step from the data. One value applies to every step; a vector gives one
+per added dataset. \code{"append"} stacks the rows below, dropping exact
+duplicates. \code{"join"}, \code{"join-left"} or \code{"left"} joins on the key and
+keeps every row of the result so far. \code{"inner"} or \code{"join-inner"} joins
+and keeps only the rows that found a match. \code{"auto"} chooses from the
+data, for use inside a vector.}
 }
 \value{
-A \code{scelo_table} whose notes record each step.
+A \code{scelo_table}: the combined dataset, with one or two notes per
+step.
 }
 \description{
-Each step is suggested (append or join-left, see \code{\link[=sc_suggest_combine]{sc_suggest_combine()}})
-unless \code{how} / \code{key} force it.
+Combines two or more datasets, choosing for each whether to append its
+rows or join its columns. Datasets are added one at a time to the result
+so far. Unless \code{how} says otherwise, each step does what
+\code{\link[=sc_suggest_combine]{sc_suggest_combine()}} proposes: append when the columns line up, join
+on a shared key when one exists. The notes record every step and how
+confident the choice was.
 }
 \examples{
 a <- data.frame(policy_id = c("P1", "P2", "P3"), premium = 1:3)
 sc_combine(a, data.frame(policy_id = c("P1", "P2", "P3"), premium = c(1, 2, 5)))
+sc_combine(list(a, a, a), how = "append")
 }

@@ -14,29 +14,53 @@ sc_lee_carter(
 )
 }
 \arguments{
-\item{df}{A data frame with year, age and rate columns.}
+\item{df}{Rates in long form: one row per year and age. Rates must be
+positive; an age with a gap in any year is left out. At least 3 years
+and 2 ages are needed.}
 
-\item{year, age, rate}{Column names, inferred when \code{NULL} (\code{rate}: qx,
-else mx).}
+\item{year}{Name of the calendar-year column. Left \code{NULL}, it is found by
+name: \code{year}, \code{calendar_year}, \code{cal_year}, \code{period}, \code{yr}.}
 
-\item{horizon}{Years to project.}
+\item{age}{Name of the age column. Left \code{NULL}, it is found by name:
+\code{age}, \code{attained_age}, \code{x} and similar.}
 
-\item{headline_age}{Age reported in the forecast table (nearest
-available).}
+\item{rate}{Name of the rate column: qx (the probability of dying within
+the year) or the central rate mx. Left \code{NULL}, a qx column is found by
+name (\code{qx}, \code{q_x}, \code{mortality}, \code{mortality_rate}, \code{death_rate}), failing
+that an mx column (\code{mx}, \code{m_x}, \code{central_rate}, \code{hazard}, \code{mu}).}
+
+\item{horizon}{The number of years to project beyond the last year of the
+data.}
+
+\item{headline_age}{The age whose projected rate is tabulated. The
+nearest fitted age is used when this one is not in the data.}
 }
 \value{
-A \code{scelo_lee_carter}: a list with \code{ax}, \code{bx} (named by age),
-\code{kt} (named by year), \code{drift}, \code{drift_se}, \code{forecast} (a
-\code{scelo_table}) and \code{explained} (share of variance in the first
-component).
+A \code{scelo_lee_carter}: a list with
+\itemize{
+\item \code{ax}: a_x, the average log rate at each age (named by age);
+\item \code{bx}: b_x, how strongly each age follows the time index (named by age;
+sums to 1);
+\item \code{kt}: k_t, the level of mortality in each fitted year (named by year;
+sums to 0);
+\item \code{drift}: the average yearly change in k_t (negative when mortality is
+improving), and \code{drift_se}, its standard error;
+\item \code{forecast}: a \code{scelo_table} with one row per projected year: \code{year},
+\code{kt}, \verb{rate@<age>} (the projected rate at the headline age), \code{lower95}
+and \code{upper95} (a 95 \% interval from the uncertainty of the drift and
+the year-to-year variation). Its notes give the implied yearly
+improvement;
+\item \code{explained}: the share (0 to 1) of the variation in the log rates that
+the first SVD component explains.
+}
 }
 \description{
-SVD fit of log m(x, t) = a_x + b_x k_t on a long (year, age, qx or mx)
-file, with constraints sum b_x = 1, sum k_t = 0, and a
-random-walk-with-drift forecast of k_t. The forecast table gives the
-projected rate at \code{headline_age} with a 95 percent interval (drift
-uncertainty and innovation variance), plus the implied annual
-improvement in the notes.
+Fits the Lee-Carter mortality model to rates by year and age, and projects
+mortality forward. The model is \verb{log m(x, t) = a_x + b_x * k_t}: a_x is
+the average log rate at age x, k_t the level of mortality in year t, and
+b_x how strongly age x follows it. It is fitted by a singular value
+decomposition (SVD) of the log rates, with the sum of b_x set to 1 and the
+sum of k_t set to 0; k_t is then projected as a random walk with drift.
 }
 \examples{
 d <- expand.grid(year = 1990:2019, age = 50:90)

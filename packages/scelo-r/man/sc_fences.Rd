@@ -7,13 +7,20 @@
 sc_fences(x, k = 1.5)
 }
 \arguments{
-\item{x}{Numbers.}
+\item{x}{A numeric vector. \code{NA} and infinite values are left out.}
 
-\item{k}{Multiplier (1.5).}
+\item{k}{How many interquartile ranges beyond the quartiles the fences
+sit. 1.5 (the default) is the usual box-plot rule; 3 marks only "far
+out" values.}
 }
 \value{
-\code{c(lo, hi)}.
+\verb{c(lower fence, upper fence)}.
 }
 \description{
-Tukey fences
+Computes the two cut-offs beyond which a value counts as an outlier: the
+lower fence q1 - k * IQR and the upper fence q3 + k * IQR, where q1 and
+q3 are the quartiles and IQR (the interquartile range) is q3 - q1.
+}
+\examples{
+sc_fences(c(1, 2, 3, 4, 100))
 }

@@ -9,9 +9,19 @@
 
 #' Column aliases Scelo recognises
 #'
-#' The alias lists behind column inference, one entry per role ("age",
-#' "origin", "development", "value", "premium", ...), canonical name first.
+#' The column names Scelo recognises for each role when a function is left
+#' to find its columns by itself: one entry per role, each a vector of the
+#' spellings accepted, preferred name first. Names are compared without
+#' regard to letter case, spaces or punctuation, so `"Accident Year"`
+#' matches `accident_year`. The roles: `age`, `qx` (mortality rate), `mx`
+#' (central death rate), `lx` (survivors), `deaths`, `exposure`, `expected`,
+#' `actual`, `origin`, `development`, `payment` (calendar year), `value`
+#' (claim amount), `premium`, `count`, `tenor`, `rate`, `sex`,
+#' `policy_term`, `sum_assured`, `year`, `date`, `duration`, `event`,
+#' `group`. [sc_infer()] says what each one means.
 #' @format A named list of character vectors.
+#' @examples
+#' SC_COLUMN_ALIASES$origin
 #' @export
 SC_COLUMN_ALIASES <- list(
   age = c("age", "age_at_entry", "ageatentry", "issue_age", "attained_age", "x", "age_x", "age_band", "ageband", "age_last", "age_nearest", "entry_age", "age_years"),
@@ -35,17 +45,24 @@ SC_COLUMN_ALIASES <- list(
   year = c("year", "calendar_year", "cal_year", "period", "yr"),
   date = c("date", "as_at", "valuation_date", "effective_date", "start_date", "issue_date"),
   duration = c("duration", "time", "t", "survival_time", "policy_duration", "tenure"),
-  event = c("event", "status", "died", "death", "claimed", "lapsed", "censored"),
+  event = c("event", "status", "died", "death", "claimed", "lapsed"),
   group = c("group", "segment", "class", "cohort", "risk_class", "region", "band"),
   actual = c("actual", "observed", "actual_claims", "actual_deaths", "deaths", "claims")
 )
 
 #' Find a column by alias
 #'
-#' @param columns Column names.
-#' @param aliases Candidate spellings (first match wins), compared after
-#'   lower-casing and stripping punctuation.
-#' @return The matching column name, or `NULL`.
+#' Finds the column that goes by one of several possible names, ignoring
+#' letter case, spaces and punctuation. Names are compared after
+#' lower-casing and dropping everything that is not a letter or a digit, so
+#' `"Accident Year"`, `"accident_year"` and `"AccidentYear"` are the same
+#' name. The aliases are tried in order and the first one that matches a
+#' column wins.
+#' @param columns The column names to search, for example `names(df)`.
+#' @param aliases The spellings to look for, most preferred first, for
+#'   example `SC_COLUMN_ALIASES$origin`.
+#' @return The matching column name exactly as it is written in `columns`;
+#'   `NULL` when nothing matches.
 #' @examples
 #' sc_find_column(c("Accident Year", "Paid"), SC_COLUMN_ALIASES$origin)
 #' @export
@@ -60,14 +77,66 @@ sc_find_column <- function(columns, aliases) {
 
 #' Resolve a column for a role
 #'
-#' `sc_infer(df, "origin")` returns the origin column of `df` by alias;
-#' `explicit` wins when given and is validated.
+#' Works out which column of a data frame plays a given role (the age, the
+#' origin year, the claim amount, and so on), from its name. This is what
+#' lets `sc_triangle(df)` and the other tools run without column arguments.
+#' A column name you pass explicitly always wins; otherwise the frame's
+#' columns are matched against the spellings Scelo knows for the role
+#' (`SC_COLUMN_ALIASES[[role]]`), ignoring letter case, spaces and
+#' punctuation.
 #' @param df A data frame.
-#' @param role A name in [SC_COLUMN_ALIASES].
-#' @param explicit A column name, or `NULL` to infer.
-#' @param required Error (`TRUE`) or return `NULL` when nothing matches.
-#' @param exclude Columns not to pick (already used for another role).
-#' @return A column name (or `NULL`).
+#' @param role What the column is for. One of the names of
+#'   [SC_COLUMN_ALIASES]:
+#'   * `"age"`: age (`age`, `age_at_entry`, `x`, ...).
+#'   * `"qx"`: mortality rate, the probability of death within a year
+#'     (`qx`, `mortality_rate`, ...).
+#'   * `"mx"`: central death rate or force of mortality (`mx`, `hazard`,
+#'     `mu`, ...).
+#'   * `"lx"`: number of survivors in a life table (`lx`, `lives`, ...).
+#'   * `"deaths"`: actual deaths or event counts (`deaths`, `dx`, `died`,
+#'     ...).
+#'   * `"exposure"`: exposed to risk (`exposure`, `etr`, `person_years`,
+#'     ...).
+#'   * `"expected"`: expected deaths or claims (`expected`, ...).
+#'   * `"actual"`: actual counts in an actual-versus-expected comparison
+#'     (`actual`, `observed`, ...).
+#'   * `"origin"`: origin period of a claims triangle (`origin_year`,
+#'     `accident_year`, `ay`, `uw_year`, ...).
+#'   * `"development"`: development period (`dev`, `dev_period`, `lag`,
+#'     ...).
+#'   * `"payment"`: calendar or payment year (`payment_year`,
+#'     `calendar_year`, `cy`, ...).
+#'   * `"value"`: claim amount (`paid`, `incurred`, `amount`, `loss`, ...).
+#'   * `"premium"`: premium (`premium`, `premium_pp`, `earned_premium`,
+#'     `gwp`, ...).
+#'   * `"count"`: number of policies or claims (`count`, `policy_count`,
+#'     `claim_count`, ...).
+#'   * `"tenor"`: term to maturity of a rate (`tenor`, `maturity`, `term`,
+#'     ...).
+#'   * `"rate"`: interest rate (`rate`, `zero_rate`, `spot`, `yield`, ...).
+#'   * `"sex"`: sex (`sex`, `gender`, ...).
+#'   * `"policy_term"`: policy term in years (`policy_term`, ...).
+#'   * `"sum_assured"`: sum assured (`sum_assured`, `sa`, `face_amount`,
+#'     ...).
+#'   * `"year"`: calendar year (`year`, `calendar_year`, ...).
+#'   * `"date"`: a date (`date`, `valuation_date`, ...).
+#'   * `"duration"`: time to event in a survival study (`duration`, `time`,
+#'     `tenure`, ...).
+#'   * `"event"`: event indicator in a survival study (`event`, `status`,
+#'     `lapsed`, ...).
+#'   * `"group"`: grouping variable (`group`, `segment`, `class`, ...).
+#' @param explicit A column name given by the caller. When present it is
+#'   checked to be a column of `df` and returned; nothing is inferred.
+#'   `NULL` (the default) infers the column.
+#' @param required What to do when no column matches: `TRUE` (the default)
+#'   stops with an error naming the role, the spellings tried and the
+#'   columns available; `FALSE` returns `NULL`.
+#' @param exclude Columns that must not be chosen, usually those already
+#'   taken for another role, so one column is not used twice.
+#' @return The column name; `NULL` only when nothing matches and `required`
+#'   is `FALSE`.
+#' @examples
+#' sc_infer(data.frame(`Accident Year` = 2020, Paid = 1, check.names = FALSE), "origin")
 #' @export
 sc_infer <- function(df, role, explicit = NULL, required = TRUE, exclude = character()) {
   if (!is.null(explicit)) {

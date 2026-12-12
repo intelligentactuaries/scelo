@@ -12,10 +12,19 @@
 
 #' Content hash of a value
 #'
-#' MD5 of the serialised content (not the identity) of a data frame, vector
-#' or scalar, via [tools::md5sum()] so no package is needed.
-#' @param x Anything.
-#' @return A 32-character hex string.
+#' Computes a fingerprint of a value's content: a short code that changes if
+#' any value changes. Two objects with the same content give the same hash
+#' wherever and whenever they are computed, which is how Scelo shows that a
+#' table is the one a calculation produced (the audit trail and [sc_hard()]
+#' both use it). The hash is the MD5 checksum of the content written as
+#' text, via [tools::md5sum()] so no package is needed. Row names and
+#' attributes are not part of a data frame's content. (The Python package
+#' uses a SHA-256 hash, so the two libraries' hashes of one table differ.)
+#' @param x The value to hash: a data frame (hashed over its column names
+#'   and cells), a vector or a single value.
+#' @return The hash as 32 hexadecimal characters.
+#' @examples
+#' sc_content_hash(data.frame(x = 1:2)) == sc_content_hash(data.frame(x = 1:2))
 #' @export
 sc_content_hash <- function(x) {
   f <- tempfile()
@@ -67,10 +76,29 @@ sc_content_hash <- function(x) {
 
 #' The audit trail
 #'
-#' Everything the tools layer did this session, most recent last.
-#' @param last Keep only the last `n` entries.
-#' @return A data frame with `at`, `fn`, `args`, `in`, `in_shape`, `out`,
-#'   `out_shape`, `ms`, `scelo`, `note`.
+#' `sc_audit()` shows the audit trail: every Scelo tool called in this
+#' session, in order, with what went in and what came out. Each tool call
+#' adds one row, so the trail is the record of how a result was produced;
+#' [sc_hard()] copies the latest rows onto the table it stamps and
+#' [sc_report()] prints them. `sc_clear_audit()` empties the trail, so that
+#' the next result's trail starts from there (use it at the start of a new
+#' piece of work). `sc_enable_audit()` switches recording on or off.
+#' @param last Return only the most recent `last` entries. `NULL` (the
+#'   default) returns all.
+#' @return `sc_audit()` a data frame with one row per call, oldest first:
+#'   * `at`: when it ran (UTC).
+#'   * `fn`: the function called.
+#'   * `args`: its arguments as text (data frames shown as class and
+#'     shape).
+#'   * `in`, `in_shape`: the first 16 characters of the content hash of its
+#'     data-frame input, and that input's shape (rows x columns).
+#'   * `out`, `out_shape`: the same for its result.
+#'   * `ms`: how long it took, in milliseconds.
+#'   * `scelo`: the package version.
+#'   * `note`: a remark, when one was recorded.
+#'
+#'   `sc_clear_audit()` returns `NULL` and `sc_enable_audit()` returns `on`,
+#'   both invisibly.
 #' @examples
 #' sc_clear_audit(); sc_life_table(); sc_audit()
 #' @export
@@ -89,11 +117,14 @@ sc_clear_audit <- function() {
 }
 
 #' @rdname sc_audit
-#' @param on `TRUE` to record (the default), `FALSE` to switch recording off.
+#' @param on `TRUE` (the default) records every tool call. `FALSE` stops
+#'   recording, which saves the time spent hashing inputs and outputs when
+#'   a tool is called many times in a loop; entries already recorded are
+#'   kept.
 #' @export
 sc_enable_audit <- function(on = TRUE) {
   .sc_env$enabled <- isTRUE(on)
   invisible(on)
 }
 
-.sc_version <- function() tryCatch(as.character(utils::packageVersion("scelo")), error = function(e) "0.1.1")
+.sc_version <- function() tryCatch(as.character(utils::packageVersion("scelo")), error = function(e) "0.1.3")

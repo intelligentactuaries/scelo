@@ -27,40 +27,62 @@ sc_council(
 
 \item{...}{Passed to the summary table's print method.}
 
-\item{scenario}{Scenario text.}
+\item{scenario}{The decision or situation to judge, in plain words, for
+example \code{"raise the guarantee fee to 80bps"}.}
 
-\item{subset}{Agents to convene.}
+\item{subset}{How many agents to convene, from 1 to 256, drawn evenly
+across the professions.}
 
-\item{society}{Society size polled alongside (0 = none).}
+\item{society}{Also poll a simulated public of this many people for
+sentiment. 0 skips it.}
 
-\item{wait}{Poll until complete (\code{TRUE}) or return the run id.}
+\item{wait}{\code{TRUE} waits for the run to finish and returns the result.
+\code{FALSE} returns the run id at once; collect it later with
+\code{\link[=sc_council_run]{sc_council_run()}}.}
 
-\item{timeout}{Seconds to wait (default: 5 to 45 minutes, scaled to the run).}
+\item{timeout}{Seconds to wait before giving up. \code{NULL}: between 5 and 45
+minutes depending on \code{subset} and \code{society}.}
 
-\item{poll}{Seconds between polls.}
+\item{poll}{Seconds between checks on the run while waiting.}
 
-\item{jurisdiction}{Legal jurisdiction code.}
+\item{jurisdiction}{The legal jurisdiction the agents reason under, as a
+country code.}
 
-\item{canon}{Optional canon text.}
+\item{canon}{Extra reference text for the agents to treat as given.}
 
-\item{fresh}{Bypass the server cache.}
+\item{fresh}{\code{TRUE} ignores the swarm's cached answers and asks the
+models again.}
 
-\item{wmtr}{Inject the WMTR evidence.}
+\item{wmtr}{Give the agents the W(M, T, R) forecast as evidence.}
 
-\item{justify_all}{Ask every agent for a cited justification.}
+\item{justify_all}{Have every agent write a cited justification during
+the run (slow). Otherwise ask for one afterwards with \code{\link[=sc_justify]{sc_justify()}}.}
 
-\item{provider}{Provider name for council, society and chat.}
+\item{provider}{The model provider to use for the whole run, one of
+those listed by \code{sc_swarm_status()$providers}. \code{NULL}: the swarm's own
+setting.}
 }
 \value{
-A \code{scelo_council}: \code{run_id}, \code{summary} (a \code{scelo_table}), \code{votes},
-\code{interventions}, \code{run} (the raw run), \code{trust}; or the run id.
+A \code{scelo_council}, a list with \code{run_id}; \code{summary} (a
+\code{scelo_table} of \code{measure} and \code{value}: trust, the share of agents in
+support, distrust, uncertain, the consensus score, the number of
+agents, then the risks and captures most often named); \code{votes} (one row
+per agent: \code{agent}, \code{profession}, \code{mbti}, \code{gender}, \code{stance},
+\code{confidence}, \code{key_risk}, \code{intervention}); \code{interventions} (the changes
+the council proposes: \code{param}, \code{direction}, \code{magnitude}, \code{count},
+\code{rationale}); \code{run} (everything the swarm returned) and \code{trust}. With
+\code{wait = FALSE}, the run id.
 }
 \description{
-Convene the stratified professional council on a scenario; returns the
-\code{scelo_council} (or the run id when \code{wait = FALSE}). \code{subset} is the
-number of agents (stratified across the 8 professions; at most 256);
-\code{society} the size of the sentiment society to poll as well (0 skips it).
-The run takes minutes with a cloud provider and longer on a local model.
+Asks a panel of AI agents, each with a profession and a personality, to
+judge a scenario, and summarises their votes. The full council is 256
+agents: 8 professions (finance, investor, accountant, actuary,
+psychologist, conspiracy theorist, lawyer, social media influencer) by 16
+Myers-Briggs personality types (MBTI) by 2 genders. Each reads the
+scenario, with the W(M, T, R) survival forecast for it as evidence, and
+returns a stance, a confidence, the main risk it sees and a change it
+would make. Needs a running swarm (see \code{\link[=sc_connect]{sc_connect()}}). A run takes
+minutes with a cloud model and longer with a local one.
 }
 \examples{
 \dontrun{

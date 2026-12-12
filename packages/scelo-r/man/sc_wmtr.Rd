@@ -7,25 +7,48 @@
 sc_wmtr(scenario = NULL, ...)
 }
 \arguments{
-\item{scenario}{Scenario text, a data frame (first row read as a scenario
-row), a named list (one row), a \code{scelo_wmtr_params}, or \code{NULL} (the
-defaults plus \code{...}).}
+\item{scenario}{What to forecast. Text: the parameters are set from its
+cue words (see \code{\link[=sc_derive_config]{sc_derive_config()}} for the list) and the seed from a
+hash of the text. A data frame (its first row is used) or a named list
+(one row): the parameters are read from the columns \code{alpha_m},
+\code{alpha_t}, \code{alpha_r}, \code{w_f}, \code{w_rel}, \code{w_s}, \code{p_production},
+\code{p_family}, \code{p_religion}, \code{p_spatial}, \code{p_leisure}, \code{init_family},
+\code{init_religion}, \code{population}, \code{sqft_per_resident}, \code{horizon},
+\code{n_paths}, \code{shock} and \code{seed}, as many as are there; the rest keep
+their defaults. A \code{scelo_wmtr_params}: used as it is. \code{NULL}: the
+defaults.}
 
-\item{...}{Parameter overrides (see \code{\link[=sc_wmtr_params]{sc_wmtr_params()}}).}
+\item{...}{Any parameter set by hand, on top of the above: an argument of
+\code{\link[=sc_wmtr_params]{sc_wmtr_params()}} under its own name (\code{alphaM}, \code{nPaths}) or its
+column name (\code{alpha_m}, \code{n_paths}). \code{shock} takes \code{"mild"},
+\code{"moderate"} or \code{"severe"}.}
 }
 \value{
-A \code{scelo_wmtr} (see \code{\link[=sc_run_wmtr]{sc_run_wmtr()}}).
+A \code{scelo_wmtr} (see \code{\link[=sc_run_wmtr]{sc_run_wmtr()}} for its elements): \code{table}
+has one row per year with the mean and percentiles of wealth, the
+survival probability and the mean of each capital; \code{outcome_fractions},
+\code{dominant}, \code{drivers} and \code{survival} summarise the paths. The same
+figures are in the table's notes and attributes.
 }
 \description{
-Forecast an entity's survival: \code{sc_wmtr("pension scheme, sponsor covenant weakening")}, \code{sc_wmtr(df)} (a scenario row, e.g. from
-\code{sc_sample("wmtr-scenarios")}), \code{sc_wmtr(shock = "severe", horizon = 50)}.
+Forecasts whether a community or an entity survives, by simulating its
+wealth W(M, T, R) year by year under random shocks.
 }
 \details{
-Returns a result whose table is the year-by-year mean / p10 / p25 / p75 /
-p90 wealth, survival and the M, T, R means; outcome fractions, the
-dominant outcome and the driver decomposition sit in the notes, in the
-result and as attributes of the table. Parameters may be given by engine
-name (\code{alphaM}) or column name (\code{alpha_m}).
+W is wealth in the widest sense, built from material capital M, time T
+and relational capital R (family, religion, living space):
+W = M^alphaM * T^alphaT * R^alphaR. Many paths are simulated (Monte
+Carlo); on each, shocks arrive at random and cut one of the capitals, and
+the further W falls below where it started the higher the yearly chance
+of failure. The result says how wealth and the survival probability
+develop, what share of paths grew, stabilized, declined or collapsed, and
+which capital drove the change. It runs on this machine and needs no
+server.
+
+Three ways to say what to forecast: in words,
+\code{sc_wmtr("pension scheme, sponsor covenant weakening")}; as a row of
+parameters, \code{sc_wmtr(sc_sample("wmtr-scenarios"))}; or by name,
+\code{sc_wmtr(shock = "severe", horizon = 50)}.
 }
 \examples{
 r <- sc_wmtr("rural village facing a severe drought", nPaths = 20)

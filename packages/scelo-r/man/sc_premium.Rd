@@ -17,34 +17,59 @@ sc_premium(
 )
 }
 \arguments{
-\item{basis}{A mortality basis (see \code{\link[=sc_qx]{sc_qx()}}).}
+\item{basis}{The mortality basis: \code{NULL} or \code{"makeham"} (the illustrative
+law), \code{"gompertz"}, a list of Gompertz-Makeham parameters \code{A}, \code{B}, \code{c},
+\code{multiplier}, a data frame with age and qx (or lx, or deaths and
+exposure) columns, a numeric vector of qx named by age, or a \code{scelo_qx}.
+\code{\link[=sc_qx]{sc_qx()}} describes each.}
 
-\item{df}{A data frame holding the basis, when \code{basis} is not the frame.}
+\item{df}{The data frame holding the rates when it is not passed as
+\code{basis} itself.}
 
-\item{...}{Passed to \code{\link[=sc_qx]{sc_qx()}}: column names (\code{age}, \code{qx_col}, \code{lx},
-\code{deaths}, \code{exposure_col}) and Makeham overrides (\code{A}, \code{B}, \code{c},
-\code{multiplier}).}
+\item{...}{Passed to \code{\link[=sc_qx]{sc_qx()}}: the column names \code{age}, \code{qx_col}, \code{lx},
+\code{deaths}, \code{exposure_col} when the columns are not found by name, and the
+Gompertz-Makeham overrides \code{A}, \code{B}, \code{c}, \code{multiplier}.}
 
-\item{i}{Annual effective interest rate.}
+\item{i}{The annual effective interest rate, as a fraction (0.04 is 4 \%).}
 
-\item{product}{\code{"term"}, \code{"endowment"} or \code{"whole-life"}.}
+\item{product}{The benefit priced (capitals ignored):
+\itemize{
+\item \code{"term"}: the sum assured on death within the term,
+P = per * A¹x:n / äx:n;
+\item \code{"endowment"} (anything starting with \code{endow}): the sum assured on
+death within the term or on survival to its end,
+P = per * Ax:n / äx:n;
+\item \code{"whole-life"} (anything starting with \code{whole}, such as
+\code{"whole_life"}): the sum assured on death whenever it happens,
+premiums payable for life, P = per * Mx / Nx.
+}}
 
-\item{ages}{\code{c(from, to)} for the age grid (default 20 to 65).}
+\item{ages}{\code{c(from, to)}: the first and last age of the grid. Left
+\code{NULL}: 20 to 65.}
 
-\item{step}{Age step of the grid.}
+\item{step}{The spacing of the ages in the grid, in years.}
 
-\item{terms}{Policy terms (columns \code{n=10}, ...); ignored for whole-life.}
+\item{terms}{The policy terms in years, one column each. Ignored for
+whole-life.}
 
-\item{per}{Sum assured the premium is quoted per.}
+\item{per}{The sum assured the premium is quoted for: 1000 gives a
+premium per 1,000 of cover.}
 }
 \value{
-A \code{scelo_table}.
+A \code{scelo_table}, one row per age: \code{age}, then one column per term
+named \code{n=10}, \code{n=15} and so on (for whole-life, the single column
+\verb{whole life}). A cell is blank (\code{NA}) where age + term runs past the
+last age of your basis; a Gompertz-Makeham law is extended far enough to
+fill every cell.
 }
 \description{
-Annual net (equivalence-principle) premium per \code{per} of sum assured: an
-age x term grid, payable in advance. \code{product} = term / endowment /
-whole-life. P = per A / a-due with no expense loading and no margin: a
-pure risk premium.
+Computes a grid of annual net premiums by age and policy term for a term
+assurance, an endowment or a whole-life policy. The net premium is the
+level yearly amount, paid in advance while the policy is in force, whose
+expected present value equals that of the benefit (the equivalence
+principle): P = per * A / ä, with A the assurance factor and ä the
+annuity-due factor of \code{\link[=sc_factors]{sc_factors()}}. It carries no expense loading and no
+profit margin: a pure risk premium.
 }
 \examples{
 sc_premium(i = 0.04, product = "term")

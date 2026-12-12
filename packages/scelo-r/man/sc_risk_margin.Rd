@@ -7,16 +7,27 @@
 sc_risk_margin(scr, rate = 0.04, coc = 0.06)
 }
 \arguments{
-\item{scr}{Projected SCRs.}
+\item{scr}{The projected SCRs, one per future year starting with the
+current year (t = 0).}
 
-\item{rate}{Flat rate or a vector of zero rates.}
+\item{rate}{The discount rate, as a decimal: one flat annual rate (0.04
+by default), or a vector of annual zero-coupon rates, the first for a
+cash flow one year from now, the second for two years, and so on (one
+per element of \code{scr}).}
 
-\item{coc}{Cost of capital (6 \%).}
+\item{coc}{The cost-of-capital rate, as a decimal (0.06 = 6 \% by
+default, the rate Solvency II was introduced with).}
 }
 \value{
-A number.
+One number, the risk margin.
 }
 \description{
-RM = CoC * sum_t SCR_t v^(t+1) for a projected SCR run-off (t = 0, 1, ...)
-at a flat rate or a zero curve by year.
+Computes a risk margin by the cost-of-capital method used in Solvency II
+and similar regimes: the cost of holding the Solvency Capital Requirement
+(SCR) for every future year of the run-off, discounted to today,
+RM = CoC * sum over t of SCR_t * v^(t+1), with the SCR projected for
+years t = 0, 1, 2, ...
+}
+\examples{
+sc_risk_margin(c(100, 80, 60, 40, 20))
 }

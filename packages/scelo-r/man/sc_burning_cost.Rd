@@ -14,24 +14,37 @@ sc_burning_cost(
 )
 }
 \arguments{
-\item{df}{A data frame.}
+\item{df}{A data frame with one row per loss, per policy or per year.
+Missing losses count as 0.}
 
-\item{loss}{Loss column (inferred by alias).}
+\item{loss}{Column holding the losses. \code{NULL}: it is looked up by name
+(\code{paid}, \code{incurred}, \code{claims}, \code{amount}, \code{loss}, ...).}
 
-\item{exposure}{Exposure column (inferred by alias).}
+\item{exposure}{Column holding the exposure. \code{NULL}: it is looked up by
+name (\code{exposure}, \code{exposed}, \code{etr}, \code{policy_years}, ...).}
 
-\item{trend}{Annual trend rate.}
+\item{trend}{Annual trend rate applied to the losses, for example 0.05
+for 5\\% a year of claims inflation. No trending when it is 0 or \code{years}
+is \code{NULL}.}
 
-\item{years}{Year column for trending.}
+\item{years}{Column holding the year of each loss, needed for trending.}
 
-\item{to_year}{Target year.}
+\item{to_year}{The year the losses are trended to. \code{NULL}: the latest
+year in the \code{years} column.}
 }
 \value{
-A number.
+A number: trended losses per unit of exposure.
 }
 \description{
-Sum of trended losses over sum of exposure; losses are trended at \code{trend}
-p.a. from \code{years} to \code{to_year} (the latest year by default).
+Works out the burning cost: past losses, brought to today's level, per
+unit of exposure.
+}
+\details{
+The burning cost is the simplest experience rate: the sum of the losses
+divided by the sum of the exposure. When a year column and a trend are
+given, each loss is first trended to the target year: loss times
+(1 + trend)^(target year - loss year), so old losses are restated at the
+cost level of the year being priced.
 }
 \examples{
 sc_burning_cost(data.frame(loss = c(100, 200), exposure = c(10, 10), year = c(2020, 2021)),

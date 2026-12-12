@@ -7,12 +7,14 @@
 sc_lifelib_home()
 }
 \value{
-A path (not necessarily existing).
+A path, which may not exist yet.
 }
 \description{
-\verb{$SCELO_LIFELIB_HOME} (the IDE sets it), else \verb{~/.cache/scelo/lifelib}
-(\verb{\%LOCALAPPDATA\%/scelo/lifelib} on Windows), with the lifelib version as
-the last path element.
+Returns the folder where Scelo keeps its copies of the lifelib libraries.
+It is \verb{$SCELO_LIFELIB_HOME} when that is set (Scelo IDE sets it),
+otherwise \verb{~/.cache/scelo/lifelib} (\verb{\%LOCALAPPDATA\%/scelo/lifelib} on
+Windows), with the lifelib version as the last folder. The folder is only
+created when \code{\link[=sc_lifelib_run]{sc_lifelib_run()}} first copies a library into it.
 }
 \examples{
 sc_lifelib_home()

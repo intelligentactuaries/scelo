@@ -7,23 +7,44 @@
 sc_mack(tri, average = "volume", tail_factor = 1)
 }
 \arguments{
-\item{tri}{A triangle (see \code{\link[=sc_triangle]{sc_triangle()}}), numeric matrix or long claims file.}
+\item{tri}{The triangle (see \code{\link[=sc_triangle]{sc_triangle()}} and \code{\link[=sc_from_wide]{sc_from_wide()}}),
+cumulative or incremental, or a numeric matrix with origins in rows and
+development lags in columns. A long claims file is also accepted: it is
+turned into a triangle first with \code{sc_triangle(tri)} and its inferred
+columns.}
 
-\item{average}{\code{"volume"} (weighted), \code{"simple"} or \code{"regression"} link ratios.}
+\item{average}{How each link ratio (the factor from one development lag to
+the next) is averaged over the origins: \code{"volume"} (the default), the
+volume-weighted classical chain-ladder factor f_k = Σ C(o,k+1) / Σ C(o,k);
+\code{"simple"}, the plain mean of the individual ratios C(o,k+1) / C(o,k);
+or \code{"regression"}, least squares through the origin,
+Σ C(o,k)·C(o,k+1) / Σ C(o,k)². Any other value is refused.}
 
-\item{tail_factor}{Tail factor beyond the last observed lag.}
+\item{tail_factor}{Factor for development beyond the last lag of the
+triangle (1 = the oldest origin is fully developed). \code{\link[=sc_tail]{sc_tail()}}
+estimates one from the pattern of the link ratios.}
 }
 \value{
-A \link{scelo_reserving} result (method \code{"mack"}) with \code{se}, \code{cv} and
-\code{detail$mse_by_origin}.
+A \link{scelo_reserving} result (method \code{"mack"}). Its \code{table} has the
+chain-ladder columns plus \code{se} (standard error of the reserve) and \code{cv}
+(se / ibnr); \code{se} and \code{cv} on the result are the total's, and \code{detail}
+holds \code{sigma2}, the column volumes \code{S} and \code{mse_by_origin}. ±1.96 × SE
+is a normal-approximation interval, not a tail quantile.
 }
 \description{
-Mack (1993): the chain-ladder point estimate with the full MSE (process +
-parameter error and the inter-origin covariance term).
-σ̂²_k = Σ C(o,k)(C(o,k+1)/C(o,k) − f̂_k)² / (n_k − 1); the last σ² uses
-Mack's extrapolation min(σ⁴_(k−1)/σ²_(k−2), σ²_(k−2), σ²_(k−1)).
-Per-origin MSE and the total with the covariance term; SE = √MSE,
-CV = SE / IBNR.
+Runs the chain ladder with Mack's (1993) standard error: the same reserve,
+plus how uncertain it is. The point estimate is the chain ladder's. The
+mean squared error (MSE) of each origin's reserve adds process error and
+parameter (estimation) error; the total also carries the covariance
+between origins that share the same estimated factors. SE (standard
+error) = √MSE and CV (coefficient of variation) = SE / IBNR (incurred but
+not reported, the reserve).
+}
+\details{
+σ̂²_k = Σ C(o,k)(C(o,k+1)/C(o,k) − f̂_k)² / (n_k − 1); where a step has
+fewer than two observations σ² uses Mack's extrapolation
+min(σ⁴_(k−1)/σ²_(k−2), σ²_(k−2), σ²_(k−1)). Mack's formula is derived for
+\code{average = "volume"}; the tail factor adds no variance of its own.
 }
 \examples{
 sc_mack(sc_sample("claims"))

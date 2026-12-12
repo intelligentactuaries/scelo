@@ -2,25 +2,38 @@
 % Please edit documentation in R/combine.R
 \name{sc_tieout}
 \alias{sc_tieout}
-\title{Do two results tie out?}
+\title{Check that two results agree}
 \usage{
 sc_tieout(a, b, tol = 1e-06, rel = FALSE)
 }
 \arguments{
-\item{a, b}{Numbers, vectors or data frames.}
+\item{a}{The first result: a number, a vector or a data frame.}
 
-\item{tol}{Tolerance.}
+\item{b}{The second result. When the two do not have the same number of rows
+and columns the answer is \code{FALSE}.}
 
-\item{rel}{Relative tolerance (\code{tol} times the larger magnitude).}
+\item{tol}{The largest gap that still counts as agreement.}
+
+\item{rel}{How \code{tol} is read. \code{FALSE} (the default): as an absolute gap, |a
+\itemize{
+\item b| at most \code{tol}. \code{TRUE}: as a share of the larger of the two figures,
+|a - b| at most \code{tol} times max(|a|, |b|), so 0.01 means within 1 \%.
+}}
 }
 \value{
-A logical scalar.
+\code{TRUE} when every cell agrees, \code{FALSE} otherwise.
 }
 \description{
-\code{TRUE} when two numbers, vectors or frames agree within \code{tol} (absolute,
-or relative with \code{rel = TRUE}); non-numeric cells must match as text.
+Checks that two results agree to within a tolerance: two numbers, two
+vectors or two whole data frames. Use it to confirm that a figure computed
+two ways, or in two tools, is the same. Data frames and vectors are compared
+cell by cell in the order given: the first row with the first row, the first
+column with the first column. Row names and column names are not looked at.
+Cells that are numbers on both sides must be within the tolerance; all other
+cells (text, or missing on either side) must read the same as text.
 }
 \examples{
-sc_tieout(1, 1 + 1e-9)
+sc_tieout(100, 100.0000001)
+sc_tieout(100, 101, tol = 0.02, rel = TRUE)
 sc_tieout(data.frame(x = 1:3), data.frame(x = c(1, 2, 5)))
 }

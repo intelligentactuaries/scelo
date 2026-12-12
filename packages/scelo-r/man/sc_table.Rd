@@ -14,24 +14,41 @@ sc_table(
 )
 }
 \arguments{
-\item{df}{A data frame.}
+\item{df}{A data frame (the figures).}
 
 \item{title}{One line naming the table.}
 
-\item{basis}{One line of provenance ("Gompertz-Makeham (illustrative) · i = 4 \%").}
+\item{basis}{One line stating the basis the figures rest on, for example
+\code{"Gompertz-Makeham (illustrative), i = 4 \%"}.}
 
-\item{notes}{Character vector of caveats.}
+\item{notes}{A character vector of caveats and explanations to print
+under the table, one element each.}
 
-\item{stage}{"soft" or "hard".}
+\item{stage}{A label for where the table stands in the pipeline:
+\itemize{
+\item \code{"soft"} (the default): data still being prepared (loaded, profiled,
+cleaned).
+\item \code{"hard"}: a result, the output of a tool or a table stamped by
+\code{\link[=sc_hard]{sc_hard()}}.
+}
 
-\item{provenance}{A list written by \code{\link[=sc_hard]{sc_hard()}}.}
+It is a label only; no function behaves differently because of it.}
+
+\item{provenance}{The stamp \code{\link[=sc_hard]{sc_hard()}} writes (content hash, time,
+versions, audit steps). Leave it to \code{\link[=sc_hard]{sc_hard()}}.}
 }
 \value{
-A \code{scelo_table}.
+A \code{scelo_table} with attributes \code{title}, \code{basis}, \code{notes},
+\code{provenance} and \code{stage}.
 }
 \description{
-Wrap a data frame as a \code{scelo_table}, the type every Scelo result uses: a
-data.frame carrying \code{title}, \code{basis}, \code{notes}, \code{provenance} and \code{stage}.
+Turns a data frame into a \code{scelo_table}, the type every table-shaped
+Scelo result uses: a data frame that carries a title, a basis, notes and
+a provenance stamp. It is still a data frame, so you subset, merge and
+plot it as usual. Printing it prints the figures and then the title, the
+basis, each note and, once stamped, the provenance line, so the caveat
+is on screen whenever the number is. When \code{df} is already a \code{scelo_table}
+its title, basis, notes and provenance are kept unless given again here.
 }
 \examples{
 t <- sc_table(data.frame(x = 1:3), title = "three rows", notes = "toy")

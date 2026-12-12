@@ -10,24 +10,40 @@ sc_credibility(df, group = NULL, value = NULL, weight = NULL)
 sc_buhlmann(df, group = NULL, value = NULL, weight = NULL)
 }
 \arguments{
-\item{df}{A data frame.}
+\item{df}{A data frame with one row per observation, for example one per
+group per year.}
 
-\item{group}{Group column (inferred by alias when \code{NULL}).}
+\item{group}{Name of the column that names the group (risk class, region,
+scheme). Left \code{NULL}, the first column named like \code{group}, \code{segment},
+\code{class}, \code{cohort}, \code{risk_class}, \code{region} or \code{band} is used.}
 
-\item{value}{Observation column (first numeric column when \code{NULL}).}
+\item{value}{Name of the numeric column holding the observation to be made
+credible: a loss ratio, a claim frequency, a cost per unit of exposure.
+Left \code{NULL}, the first numeric column that is not the group or the
+weight is used.}
 
-\item{weight}{Exposure column, or \code{NULL} for unit weights.}
+\item{weight}{Name of the column holding the exposure behind each
+observation (premium, policy-years, lives). Left \code{NULL}, every row has
+weight 1, which is the plain Buhlmann model.}
 }
 \value{
-A \code{scelo_table} with the group column, \code{n}, \code{weight}, \code{mean}, \code{Z},
-\code{credibility_premium}, largest weight first; EPV / VHM / K in the basis.
+A \code{scelo_table} with one row per group, largest weight first: the
+group column, \code{n} (rows), \code{weight} (total exposure), \code{mean} (the group's
+weighted mean), \code{Z} (credibility factor, 0 to 1) and
+\code{credibility_premium}. The basis line gives mu, EPV, VHM and K. When the
+groups cannot be told apart from noise (VHM at or below 0), Z is 0 for
+every group and each premium is mu.
 }
 \description{
-Z = n / (n + K) with K = EPV / VHM, credibility premium Z * mean_g +
-(1 - Z) * mu. \code{value} is the per-record observation (loss ratio, claim
-count, ...), \code{weight} the exposure (1 when absent: plain Buhlmann). Groups
-with one record get Z from the collective K like the rest. \code{sc_buhlmann()}
-is an alias.
+Computes Buhlmann-Straub credibility premiums by group: blends each
+group's own average with the overall average, trusting a group more the
+more exposure it has. Credibility premium = Z * (group mean) +
+(1 - Z) * mu, where mu is the overall weighted mean and the credibility
+factor is Z = w / (w + K) for a group with total weight w. K = EPV / VHM:
+the expected process variance (EPV, the variation within groups) over the
+variance of hypothetical means (VHM, the variation between the groups'
+true means), both estimated from the data. \code{sc_buhlmann()} is another
+name for this function.
 }
 \examples{
 df <- data.frame(group = rep(c("A", "B", "C"), c(6, 4, 2)),

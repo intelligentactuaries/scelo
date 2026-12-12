@@ -7,13 +7,22 @@
 sc_participation_ratio(eigenvalues)
 }
 \arguments{
-\item{eigenvalues}{A numeric vector (non-positive entries are ignored).}
+\item{eigenvalues}{A numeric vector of eigenvalues (lambda). Zero,
+negative and missing entries are ignored.}
 }
 \value{
-A number (0 for no positive eigenvalue).
+A number: (sum of the eigenvalues)^2 / (sum of their squares); 0
+when none is positive.
 }
 \description{
-(sum of lambda)^2 / sum of lambda^2: the effective number of directions.
+Counts how many directions really matter in a set of eigenvalues: the
+participation ratio (sum of lambda)^2 / sum of lambda^2.
+}
+\details{
+The eigenvalues of a covariance matrix say how much of the variation each
+direction carries. When one eigenvalue holds everything the ratio is 1;
+when k eigenvalues are equal and the rest are zero it is k. In between it
+is a fractional "effective number" of directions.
 }
 \examples{
 sc_participation_ratio(c(3, 1, 0.1))

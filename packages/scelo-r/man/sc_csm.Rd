@@ -7,30 +7,65 @@
 sc_csm(mp, assumptions = NULL, ra = 0, ra_of = "claims")
 }
 \arguments{
-\item{mp}{A model-point file.}
+\item{mp}{The model-point file, as \code{\link[=sc_basicterm]{sc_basicterm()}} reads it.}
 
-\item{assumptions}{A list as from \code{\link[=sc_basicterm_assumptions]{sc_basicterm_assumptions()}}.}
+\item{assumptions}{The basis: a list as from
+\code{\link[=sc_basicterm_assumptions]{sc_basicterm_assumptions()}}. Left \code{NULL}: the illustrative defaults.
+Its \code{disc_rate} is the rate at which the CSM earns interest.}
 
-\item{ra}{Risk adjustment as a fraction of \code{ra_of}.}
+\item{ra}{The risk adjustment, as a fraction of the amount \code{ra_of} names
+(0.05 is 5 \%). 0 means no risk adjustment.}
 
-\item{ra_of}{"claims" or "outflows".}
+\item{ra_of}{What \code{ra} is a fraction of:
+\itemize{
+\item \code{"claims"}: the present value of claims;
+\item \code{"outflows"} (any value other than \code{"claims"}): the present value of
+claims and expenses.
+}}
 }
 \value{
-A \code{scelo_table} by year (coverage_units, csm_open, release,
-accretion, csm_close) with attributes \code{csm0}, \code{loss_component}, \code{ra},
-\code{pv}, \code{fcf}.
+A \code{scelo_table}, one row per year of cover, with the columns
+\code{year}, \code{coverage_units} (the mean sum assured in force in the year),
+\code{csm_open} (the CSM at the start of the year), \code{release} (the amount
+released to profit or loss), \code{accretion} (the interest added) and
+\code{csm_close} (csm_open - release + accretion).
+
+Its attributes hold \code{csm0} (the CSM at the start), \code{loss_component},
+\code{ra} (the risk adjustment as an amount), \code{pv} (the present values of
+premiums, claims and expenses) and \code{fcf}. The first note states the CSM
+and how it was reached.
 }
 \description{
-General-model CSM at initial recognition and its coverage-unit
-roll-forward. Fulfilment cash flows = PV(claims + expenses) - PV(premiums)
-\itemize{
-\item RA, with RA a fraction \code{ra} of PV claims (\code{ra_of = "claims"}) or of PV
-outflows. CSM0 = max(-FCF, 0); a negative value is the loss component.
-The CSM accretes at the projection's discount rate and is released in
-proportion to coverage units (in-force sum assured) each year.
+Computes the IFRS 17 contractual service margin (CSM) of a term-life book
+when the contracts are first recognised, and releases it over the years of
+cover. The CSM is the profit a group of insurance contracts is expected to
+earn, not yet recognised: it is set up at the start, so that no profit is
+shown on day one, and released to profit or loss as cover is given.
 }
+\details{
+Under the general measurement model (GMM), on the BasicTerm projection
+(\code{\link[=sc_basicterm]{sc_basicterm()}}):
+\itemize{
+\item the fulfilment cash flows (FCF) are the present value of claims and
+expenses, less that of premiums, plus the risk adjustment (RA) for
+non-financial risk;
+\item when the FCF are negative (the premiums more than cover the outgo), the
+CSM at the start is -FCF. When they are positive the contracts are
+onerous: the CSM is 0 and the FCF are the loss component, a loss
+recognised at once;
+\item each year a share of the CSM is released in proportion to the coverage
+units of the year (the mean sum assured in force) over the discounted
+coverage units still to come, and interest is added to the rest at the
+discount rate.
+}
+
+The bundled sample \code{lifelib-mp} is onerous on the illustrative basis
+(CSM 0, with a loss component); the second example below triples the
+premiums to show a CSM.
 }
 \examples{
 c <- sc_csm(sc_sample("lifelib-mp"), ra = 0.05)
 attr(c, "csm0")
+c3 <- sc_csm(sc_sample("lifelib-mp"), sc_basicterm_assumptions(premium_mult = 3), ra = 0.05)
+attr(c3, "csm0")
 }

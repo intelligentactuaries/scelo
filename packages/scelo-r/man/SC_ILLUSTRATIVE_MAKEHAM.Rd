@@ -10,7 +10,9 @@ A named list with \code{A}, \code{B}, \code{c}.
 SC_ILLUSTRATIVE_MAKEHAM
 }
 \description{
-\verb{A = 0.00022, B = 2.7e-6, c = 1.124}: the basis every life function uses
-when none is given. It is illustrative, not a published standard table,
-and every table built on it says so in its notes.
+The Gompertz-Makeham parameters \verb{A = 0.00022, B = 2.7e-6, c = 1.124} that
+every life function uses when it is given no mortality basis. They are
+ILLUSTRATIVE, not a published standard table, and every table built on
+them says so in its notes. The force of mortality at age x is
+\code{A + B * c^x} (see \code{\link[=sc_makeham]{sc_makeham()}}).
 }

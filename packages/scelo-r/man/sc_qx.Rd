@@ -2,7 +2,7 @@
 % Please edit documentation in R/life.R
 \name{sc_qx}
 \alias{sc_qx}
-\title{Resolve any mortality basis to an annual (age, qx) table}
+\title{Read any mortality basis into an annual (age, qx) table}
 \usage{
 sc_qx(
   basis = NULL,
@@ -17,31 +17,84 @@ sc_qx(
 )
 }
 \arguments{
-\item{basis}{\code{NULL}, \code{"makeham"}, \code{"gompertz"}, a list of Makeham
-parameters, a data frame, a named numeric vector of qx by age, or a
-\code{scelo_qx} (returned as is).}
+\item{basis}{The mortality basis. One of:
+\itemize{
+\item \code{NULL} or \code{"makeham"} (also \code{"illustrative"}, \code{"gompertz-makeham"}):
+the illustrative Gompertz-Makeham law;
+\item \code{"gompertz"}: the same law with A = 0;
+\item a list with any of \code{A}, \code{B}, \code{c}, \code{multiplier}: a Gompertz-Makeham law
+with your parameters (one left out keeps the illustrative value; see
+\code{\link[=sc_makeham]{sc_makeham()}});
+\item a data frame with an age column and a qx column, an lx column, or
+deaths and exposure columns;
+\item a numeric vector of qx named by age (unnamed: ages 0, 1, 2, ...);
+\item a \code{scelo_qx} from an earlier call, returned as it is.
+}
 
-\item{df}{A data frame with an age column and qx / lx / deaths + exposure
-columns (when \code{basis} is not itself the frame).}
+No other string is a basis: there are no built-in standard tables.}
 
-\item{...}{Makeham overrides \code{A}, \code{B}, \code{c}, \code{multiplier}.}
+\item{df}{The data frame holding the rates when it is not passed as
+\code{basis} itself: \code{sc_qx(NULL, df)} is the same as \code{sc_qx(df)}.}
 
-\item{ages}{\code{c(from, to)} to restrict the ages (\code{NA} for an open end).}
+\item{...}{\code{A}, \code{B}, \code{c}, \code{multiplier}: Gompertz-Makeham parameters that
+override the list or the illustrative values when the basis is a law.
+Other names are ignored.}
 
-\item{age, qx_col, lx, deaths, exposure_col}{Column names, inferred when
-\code{NULL}.}
+\item{ages}{\code{c(from, to)}: keep only the ages in this range, both ends
+included; \code{NA} leaves an end open, as in \code{c(60, NA)}. For a
+Gompertz-Makeham law it is the range generated (20 to 110 when left
+out).}
+
+\item{age}{Name of the age column. Left \code{NULL}, it is found by name:
+\code{age}, \code{age_at_entry}, \code{issue_age}, \code{attained_age}, \code{x} and similar
+(capitals and punctuation ignored).}
+
+\item{qx_col}{Name of the qx column. Left \code{NULL}, it is found by name:
+\code{qx}, \code{q_x}, \code{mortality}, \code{mortality_rate}, \code{death_rate}, \code{q}, \code{rate}.}
+
+\item{lx}{Name of the lx column (survivors to each age). Naming it makes
+the rates come from it; left \code{NULL}, it is found by name (\code{lx}, \code{l_x},
+\code{lives}, \code{survivors}) when the frame has no qx column.}
+
+\item{deaths}{Name of the column of deaths at each age. Naming it makes
+the rates come from deaths and exposure; left \code{NULL}, it is found by
+name (\code{deaths}, \code{d}, \code{dx}, \code{actual_deaths}, \code{died}, \code{events}) when the
+frame has neither qx nor lx.}
+
+\item{exposure_col}{Name of the exposure column (lives or life-years at
+risk at each age), used with \code{deaths}. Found by name: \code{exposure},
+\code{exposed_to_risk}, \code{etr}, \code{person_years}, \code{policy_years} and similar.}
 }
 \value{
-A \code{scelo_qx}: a list with \code{ages} (integer), \code{qx}, \code{label} and
-\code{notes}; \code{as.data.frame()} gives the (age, qx) frame.
+A \code{scelo_qx}: a list with \code{ages} (consecutive whole ages), \code{qx},
+\code{label} (what the basis is, as used in table titles) and \code{notes} (what
+was done to read it); \code{as.data.frame()} gives the (age, qx) frame. The
+last age is not closed here: \code{\link[=sc_life_table]{sc_life_table()}} and the factor functions
+set qx = 1 there.
 }
 \description{
-\code{sc_qx()} gives Scelo's illustrative Makeham from 20 to 110; \code{sc_qx(df)}
-finds age + qx / lx / deaths + exposure columns; \code{sc_qx(q)} with a named
-numeric vector takes qx by age; \code{sc_qx(list(A = , B = , c = ))} a custom
-Makeham; \code{"gompertz"} the illustrative parameters with A = 0. Gaps in an
-age range are interpolated linearly; percent-shaped qx (> 1) is divided
-by 100; crude deaths / exposure rates are flagged as ungraduated.
+Reads any mortality basis into one table of annual qx (the probability of
+dying within the year at age x) by age. Every life function calls this
+first, which is why they all accept the same kinds of basis.
+}
+\details{
+What it does with each kind of basis:
+\itemize{
+\item nothing at all: Scelo's ILLUSTRATIVE Gompertz-Makeham law for ages 20
+to 110. It is not a published standard table, and the notes of every
+result built on it say so;
+\item a data frame: the age column is found, then, in this order, a qx column,
+an lx column (survivors; \code{qx = 1 - l(x+1) / l(x)}), or deaths and
+exposure columns (crude qx = deaths / exposure, flagged as ungraduated).
+Several rows for one age are averaged (qx, lx) or summed (deaths,
+exposure);
+\item a named numeric vector: qx named by age;
+\item a list of Makeham parameters: your own Gompertz-Makeham law.
+}
+
+Ages missing inside the range are filled by straight-line interpolation,
+and qx values above 1 are taken to be percentages and divided by 100; the
+notes record both.
 }
 \examples{
 q <- sc_qx()

@@ -5,21 +5,32 @@
 \alias{sc_swarm_url}
 \title{Connect to a swarm}
 \usage{
-sc_connect(url = NULL)
+sc_connect(url = NULL, check = TRUE)
 
 sc_swarm_url()
 }
 \arguments{
-\item{url}{Base URL, or \code{NULL} for the default.}
+\item{url}{The swarm's address, for example \code{"http://127.0.0.1:3011"}.
+\code{NULL} (the default) uses the address in the \code{SCELO_SWARM_URL}
+environment variable, and failing that \verb{http://127.0.0.1:3010}, where
+Scelo IDE starts it. With neither given, the next five ports are also
+tried, because Scelo IDE moves up one when 3010 is taken.}
+
+\item{check}{\code{TRUE} (the default) asks the address whether a swarm is
+there and warns when nothing answers. \code{FALSE} only records the address.}
 }
 \value{
-The base URL (invisibly for \code{sc_connect()}).
+The address now in use, without a trailing slash (invisibly for
+\code{sc_connect()}).
 }
 \description{
-Set (or reset) the swarm base URL; returns it. Default: \verb{$SCELO_SWARM_URL}
-or \verb{http://127.0.0.1:3010} (the swarm Scelo IDE bundles).
+Chooses which swarm the swarm functions talk to, and checks that it
+answers. This does not start a swarm. The swarm is a separate program
+that comes with Scelo IDE: open Scelo IDE and leave it open, and it is
+running. You only need \code{sc_connect()} when the swarm is not at the usual
+address. \code{sc_swarm_url()} returns the address in use.
 }
 \examples{
-sc_connect("http://127.0.0.1:3010")
+sc_connect("http://127.0.0.1:3010", check = FALSE)
 sc_swarm_url()
 }

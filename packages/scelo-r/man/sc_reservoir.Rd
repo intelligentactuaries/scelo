@@ -9,14 +9,25 @@ sc_reservoir(df, n, seed = NULL)
 \arguments{
 \item{df}{A data frame.}
 
-\item{n}{Rows to keep.}
+\item{n}{The number of rows to keep.}
 
-\item{seed}{Seed.}
+\item{seed}{Seed for the random choice. Give one to get the same rows
+every time; \code{NULL} (the default) gives a fresh sample on each call.}
 }
 \value{
-A data frame.
+\code{n} rows of \code{df} (row names reset) with three attributes saying
+that it is a sample: \code{sampled} (\code{TRUE}), \code{sample_kind} (\code{"uniform"}) and
+\code{source_total_rows} (the row count before sampling); \code{df} itself when
+it has \code{n} rows or fewer.
 }
 \description{
-The IDE's import cap: a uniform sample of \code{n} rows that keeps the file
-order, stamped with \code{sampled}, \code{sample_kind} and \code{source_total_rows}.
+Cuts a large data frame down to \code{n} rows chosen uniformly at random,
+keeping the rows in their original order. Every row has the same chance
+of being kept, so totals and rates estimated from the sample are
+unbiased. This is what Scelo IDE does to a file with more than 250 000
+rows; \code{sc_load(path, rows = n)} calls it for you. A frame with \code{n} rows or
+fewer is returned as it is.
+}
+\examples{
+nrow(sc_reservoir(sc_sample("claims"), 10, seed = 1))
 }

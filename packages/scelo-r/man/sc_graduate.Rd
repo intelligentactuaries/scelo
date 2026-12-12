@@ -7,25 +7,39 @@
 sc_graduate(crude, weights = NULL, h = 100, z = 2, log = TRUE)
 }
 \arguments{
-\item{crude}{A named numeric vector of crude qx by age, or a data frame.}
+\item{crude}{The crude rates: a numeric vector of qx (the probability of
+dying within the year) named by age (unnamed: ages 0, 1, ...), or a data
+frame with an age column and deaths and exposure columns (or a qx
+column), read as \code{\link[=sc_qx]{sc_qx()}} reads a frame.}
 
-\item{weights}{Weights per age (\code{NULL}: exposure when available, else 1).}
+\item{weights}{One weight per age: how much each crude rate is trusted.
+Left \code{NULL}: the exposure at each age when \code{crude} is a frame with an
+exposure column, otherwise equal weights. Weights are rescaled to
+average 1, so \code{h} means the same whatever their size.}
 
-\item{h}{Smoothing parameter.}
+\item{h}{The smoothing parameter: the larger it is, the smoother the
+curve and the further it may move from the crude rates.}
 
-\item{z}{Order of the difference penalty.}
+\item{z}{The order of the differences penalised: 2 penalises curvature
+(pulls towards a straight line), 3 penalises change of curvature (pulls
+towards a parabola).}
 
-\item{log}{Graduate on the log scale.}
+\item{log}{\code{TRUE}: graduate log qx, so the graduated rates stay positive
+(an age with a crude rate of 0 gets weight 0). \code{FALSE}: graduate qx
+itself.}
 }
 \value{
-A \code{scelo_table}: age, crude, graduated, residual, weight.
+A \code{scelo_table}, one row per age: \code{age}, \code{crude}, \code{graduated},
+\code{residual} (crude - graduated) and \code{weight} (after rescaling).
 }
 \description{
-Minimise sum of w (g - u)^2 + h sum of (Delta^z g)^2. Returns crude and
-graduated qx and the residuals. \code{crude} is qx by age (a named numeric
-vector) or a data frame with age + deaths + exposure (weights default to
-exposure). Graduates log qx by default (\code{log = TRUE}) so the smoothed
-rates stay positive; h = smoothness, z = difference order.
+Smooths crude mortality rates by age into a graduated curve, with the
+Whittaker-Henderson method. The graduated rates g minimise
+\verb{sum(w * (g - u)^2) + h * sum((Delta^z g)^2)}, where u are the crude
+rates, w the weights and Delta^z g the z-th differences of g across ages.
+The first part keeps the curve close to the data, the second keeps it
+smooth, and \code{h} sets the balance between the two. Check the signs of the
+residuals before adopting a graduation.
 }
 \examples{
 crude <- sc_makeham(30:89) * exp(rnorm(60, 0, 0.15))

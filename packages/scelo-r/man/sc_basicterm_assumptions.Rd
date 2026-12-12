@@ -23,41 +23,54 @@ sc_basicterm_assumptions(
 )
 }
 \arguments{
-\item{mort_A, mort_B, mort_c}{Makeham parameters of q = clamp(A + B c^x, 0, 0.95).}
+\item{mort_A, mort_B, mort_c}{Annual mortality is
+\code{q(x) = A + B * c^x} at age x, kept between 0 and 0.95. These are A, B
+and c.}
 
-\item{lapse_rate}{Annual lapse rate.}
+\item{lapse_rate}{The share of in-force policies that lapse each year
+(applied month by month).}
 
-\item{expense_acq_pp}{Acquisition expense per policy at issue.}
+\item{expense_acq_pp}{The acquisition expense per policy, paid once at
+issue (only by policies with no duration yet).}
 
-\item{expense_maint_pp_mth}{Maintenance expense per policy-month.}
+\item{expense_maint_pp_mth}{The maintenance expense per in-force policy
+per month.}
 
-\item{disc_rate}{Annual discount rate.}
+\item{disc_rate}{The annual effective discount rate for the present
+values.}
 
-\item{pricing_loading}{Loading on SA q / 12 when premiums are derived.}
+\item{pricing_loading}{Used only when the model-point file has no premium
+column: the monthly premium is then sum assured * q(age at entry) / 12 *
+this loading.}
 
-\item{mort_mult}{Multiplier on every qx (the mortality / longevity shocks).}
+\item{mort_mult}{Multiplies every mortality rate (1.15 is the +15 \%
+mortality stress).}
 
-\item{lapse_mult}{Multiplier on the annual lapse rate.}
+\item{lapse_mult}{Multiplies the annual lapse rate.}
 
-\item{mass_lapse}{Share of policies lapsing at once at the valuation date.}
+\item{mass_lapse}{The share of policies that lapse at once at the
+valuation date (0.4 is 40 \%).}
 
-\item{expense_mult}{Multiplier on both expenses.}
+\item{expense_mult}{Multiplies both expenses.}
 
-\item{expense_inflation}{Annual growth of the maintenance expense.}
+\item{expense_inflation}{The yearly growth of the maintenance expense
+(0.01 is 1 \% a year).}
 
-\item{cat_add}{Addition to qx in the first projection year (the CAT shock).}
+\item{cat_add}{Added to the annual mortality rate in the first 12 months
+(the catastrophe stress).}
 
-\item{premium_mult}{Multiplier on premiums.}
+\item{premium_mult}{Multiplies every premium (2 doubles them).}
 }
 \value{
-A named list.
+A named list of the fifteen assumptions.
 }
 \description{
-The assumption set \code{\link[=sc_basicterm]{sc_basicterm()}} projects with (apps/web
-lifelibBasicTerm.ts DEFAULT_ASSUMPTIONS): Makeham mortality, a level
-annual lapse rate, per-policy acquisition and monthly maintenance
-expenses, a flat discount rate and the pricing loading used when the
-model-point file carries no premium. Override any of them by name.
+Holds the assumptions of the BasicTerm projection (\code{\link[=sc_basicterm]{sc_basicterm()}}):
+mortality, lapses, expenses, discounting, and the dials the solvency
+stresses turn. The defaults are Scelo's ILLUSTRATIVE basis, the one Scelo
+IDE uses. They are not a priced or published basis: replace them before
+relying on a figure. Change any of them by name, as in
+\code{sc_basicterm_assumptions(lapse_rate = 0.08)}.
 }
 \examples{
 sc_basicterm_assumptions(lapse_rate = 0.08)

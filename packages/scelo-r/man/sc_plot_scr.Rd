@@ -7,16 +7,19 @@
 sc_plot_scr(table, title = NULL)
 }
 \arguments{
-\item{table}{An \code{\link[=sc_scr_life]{sc_scr_life()}} or \code{\link[=sc_aggregate_scr]{sc_aggregate_scr()}} table.}
+\item{table}{What \code{\link[=sc_scr_life]{sc_scr_life()}} or \code{\link[=sc_aggregate_scr]{sc_aggregate_scr()}} returned.}
 
-\item{title}{Chart title.}
+\item{title}{The chart title. \code{NULL}: the table's own title.}
 }
 \value{
 The plotted values, invisibly.
 }
 \description{
-Sub-risk charges as bars in one hue, the undiversified sum and the
-diversified SCR in ink, the diversification benefit in the subtitle.
+Draws how a solvency capital requirement (SCR) is built up from the
+charge for each risk: one bar per risk charge (mortality, lapse, expense
+and so on), then the plain sum of the charges and the SCR after
+diversification, which is lower because the risks do not all strike
+together. The subtitle gives the diversification benefit.
 }
 \examples{
 sc_plot_scr(sc_scr_life(sc_sample("lifelib-mp")))

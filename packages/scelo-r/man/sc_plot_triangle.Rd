@@ -7,16 +7,20 @@
 sc_plot_triangle(tri, title = NULL)
 }
 \arguments{
-\item{tri}{A cumulative triangle (see \code{\link[=sc_triangle]{sc_triangle()}}).}
+\item{tri}{A cumulative triangle as \code{\link[=sc_triangle]{sc_triangle()}} returns it: one row
+per origin, one column per development period, \code{NA} where not yet
+developed.}
 
-\item{title}{Chart title.}
+\item{title}{The chart title. \code{NULL}: the triangle's own title.}
 }
 \value{
 The triangle, invisibly.
 }
 \description{
-One line per origin in the one-hue ordinal ramp (oldest light, latest
-dark), first and last origin labelled.
+Draws a claims triangle as development curves: one line per origin period
+(accident or underwriting year), showing how its claims grow with age.
+Older origins are drawn light and the latest dark; the first and last are
+labelled.
 }
 \examples{
 sc_plot_triangle(sc_triangle(sc_sample("claims")))

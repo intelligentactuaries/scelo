@@ -7,19 +7,28 @@
 sc_loss_ratio(df, by = NULL, loss = NULL, premium = NULL)
 }
 \arguments{
-\item{df}{A data frame.}
+\item{df}{A data frame with one row per policy, claim or period, with a
+loss and a premium column.}
 
-\item{by}{Grouping column(s); \code{NULL} for one row.}
+\item{by}{Column or columns to group by (line of business, year). \code{NULL}:
+the whole frame is one row.}
 
-\item{loss}{Loss column (inferred by alias).}
+\item{loss}{Column holding the losses. \code{NULL}: it is looked up by name
+(\code{paid}, \code{incurred}, \code{paid_amount}, \code{claims}, \code{claim_amount}, \code{amount},
+\code{loss}, ...).}
 
-\item{premium}{Premium column (inferred by alias).}
+\item{premium}{Column holding the premium. \code{NULL}: it is looked up by
+name (\code{premium_pp}, \code{premium}, \code{annual_premium}, \code{earned_premium},
+\code{written_premium}, \code{gwp}, \code{gep}, ...).}
 }
 \value{
-A \code{scelo_table} of \code{loss}, \code{premium}, \code{loss_ratio}.
+A \code{scelo_table} with one row per group and, when grouped, a last
+row \code{total}: the \code{by} columns, \code{loss} and \code{premium} (each summed) and
+\code{loss_ratio} = loss / premium.
 }
 \description{
-Sum of loss over sum of premium per group, with a total row.
+Works out the loss ratio, total losses divided by total premium, for each
+group and overall.
 }
 \examples{
 sc_loss_ratio(data.frame(paid = c(100, 50, 30), premium = c(200, 100, 100), line = c("a", "a", "b")), "line")

@@ -16,33 +16,45 @@ sc_hull_white(
 )
 }
 \arguments{
-\item{r0}{Initial short rate.}
+\item{r0}{The short rate today, as a decimal.}
 
-\item{a}{Mean-reversion speed.}
+\item{a}{Mean-reversion speed per year.}
 
-\item{sigma}{Volatility.}
+\item{sigma}{Volatility of the short rate per year (0.01 = 1 percentage
+point).}
 
-\item{theta}{Drift θ: \code{NULL} (a·r0), a number, or one value per year.}
+\item{theta}{The drift level θ. Left \code{NULL}: a × r0, so the rate reverts
+to \code{r0}. A number: that θ throughout (the rate reverts to θ / a). A
+vector: one θ per year; when there are fewer than \code{horizon} values the
+last one is kept for the remaining years.}
 
-\item{horizon}{Years.}
+\item{horizon}{Years to simulate.}
 
-\item{steps_per_year}{Steps per year.}
+\item{steps_per_year}{Time steps per year (12 = monthly).}
 
-\item{n_paths}{Number of paths.}
+\item{n_paths}{Number of simulated paths.}
 
-\item{seed}{Seed for R's RNG, or \code{NULL}.}
+\item{seed}{Seed for R's random number generator, so the same call gives
+the same paths; \code{NULL} continues the session's stream.}
 }
 \value{
-A \code{scelo_table} (t, mean, p5, p95, mean df) with attribute \code{paths}.
+A \code{scelo_table} with one row per time step and columns \code{t} (time
+in years), \code{mean}, \code{p5} and \code{p95} (the mean and the 5th and 95th
+percentiles of the short rate across paths) and \verb{mean df} (the mean
+discount factor to that time: the Monte Carlo zero-coupon price). The
+attribute \code{paths} holds every simulated rate as a matrix of steps ×
+paths.
 }
 \description{
-One-factor Hull–White / Vasicek: dr = (θ(t) − a·r)dt + σ dW, Euler on a
-monthly grid. \code{theta} defaults to a·r0 (mean-reverting to r0); a vector
-gives θ per year (the last value is held for any remaining years).
-Returns per-step mean / p5 / p95 short rate and the mean discount factor
-(the Monte-Carlo zero curve); the simulated paths (steps × paths) are in
-\code{attr(, "paths")}. Uses R's RNG: \code{seed} makes a run reproducible (the
-session's RNG state is restored afterwards).
+Simulates paths of the short interest rate under the one-factor Hull-White
+model (Vasicek when θ is constant). The short rate follows
+dr = (θ(t) − a·r)dt + σ dW: it is pulled toward the level θ / a at speed
+\code{a} and shaken by normal shocks of volatility σ. Paths are stepped by the
+Euler scheme, \code{steps_per_year} steps a year (monthly by default).
+Averaging exp(−∫r dt) over the paths gives the model's price of a
+zero-coupon bond at each date. Uses R's random number generator: \code{seed}
+makes a run reproducible (the session's random state is restored
+afterwards).
 }
 \examples{
 sc_hull_white(0.04, n_paths = 200, horizon = 3, seed = 1)

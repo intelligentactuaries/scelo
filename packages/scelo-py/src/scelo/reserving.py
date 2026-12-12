@@ -23,7 +23,7 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple, Union
 import numpy as np
 import pandas as pd
 
-from ._alias import infer
+from ._alias import COLUMN_ALIASES, find_column, infer
 from ._audit import tool
 from ._table import Table
 
@@ -63,14 +63,65 @@ def triangle(
     cumulative: bool = True,
     incremental_input: bool = True,
 ) -> Table:
-    """Origin × development triangle from a long claims file (columns inferred when not given).
+    """Build an origin × development triangle (a run-off triangle) from a long claims file, one row per payment or movement.
 
-    Rows are summed per (origin, lag). ``dev`` is an integer lag column; or
-    give ``payment`` (a calendar period) and lag = payment − origin. Input
-    rows are INCREMENTAL amounts by default and are accumulated along
-    development (``cumulative=True``); pass ``incremental_input=False`` when
-    the file already holds cumulative figures. Cells beyond the latest
-    observed diagonal are NaN.
+    Each row's amount is added into the cell for its origin period and its
+    development lag (the number of periods from the origin to the payment).
+    Rows are read as INCREMENTAL amounts by default and are accumulated along
+    development. Cells after the latest observed diagonal are NaN; cells
+    inside it with no claims are 0. The engine works on development periods
+    only: it never works development out from calendar dates.
+
+    Parameters
+    ----------
+    df : DataFrame
+        The claims file, one row per amount. A triangle made by ``triangle``
+        or ``from_wide`` is returned unchanged.
+    origin : str, optional
+        Column holding the origin period (accident, underwriting or policy
+        year): a whole-number year, a date, or text that starts with a
+        four-digit year. Left out, the first column named like ``origin``,
+        ``origin_year``, ``accident_year``, ``ay``, ``uw_year`` or
+        ``underwriting_year`` is used.
+    dev : str, optional
+        Column holding the development lag as a whole number of periods
+        (0 = the origin period itself). Left out, the first column named like
+        ``development``, ``dev``, ``dev_period``, ``development_year``,
+        ``lag`` or ``delay`` is used; if the file has none, ``payment`` is
+        used instead.
+    value : str, optional
+        Column holding the amount to sum. Left out, the first column named
+        like ``paid``, ``incurred``, ``paid_amount``, ``claims``, ``amount``
+        or ``loss`` is used, in that order: a file with both ``paid`` and
+        ``incurred`` gives a paid triangle unless you pass
+        ``value="incurred"``.
+    payment : str, optional
+        Column holding the calendar period of the payment, for a file with
+        no lag column: lag = payment period − origin period. Left out,
+        columns named like ``payment_year``, ``calendar_year`` or
+        ``paid_year`` are tried.
+    cumulative : bool, default True
+        ``True`` returns a cumulative triangle (each cell is the total up to
+        that lag); ``False`` returns an incremental one (the amount in that
+        lag alone).
+    incremental_input : bool, default True
+        ``True`` when each row of the file is the amount for its own period
+        (the usual transaction extract); ``False`` when the file already
+        holds cumulative figures per origin and lag.
+
+    Returns
+    -------
+    Table
+        The triangle: index ``origin`` (one row per origin period), columns
+        ``dev`` 0, 1, 2, ... (one per development lag). The notes say how
+        many rows were summed, how many were skipped (unreadable origin, lag
+        or amount, or a negative lag) and where the lag came from.
+        ``attrs["cumulative"]`` records which form the triangle is in.
+
+    Examples
+    --------
+    >>> tri = sc.triangle(sc.sample("claims"))            # paid by origin_year × dev_period
+    >>> inc = sc.triangle(sc.sample("claims"), value="incurred", cumulative=False)
     """
     if isinstance(df, pd.DataFrame) and getattr(df, "attrs", {}).get("scelo_triangle"):
         return df  # already a triangle
@@ -125,12 +176,49 @@ def triangle(
 
 def from_wide(data: Union[pd.DataFrame, np.ndarray, Sequence[Sequence[float]]], origins: Optional[Sequence[Any]] = None,
               cumulative: bool = True) -> Table:
-    """Wrap an already-wide triangle (rows = origins, columns = development lags 0..n−1) as a Scelo triangle."""
+    """Mark a triangle you already hold in wide form (one row per origin, one column per development lag) as a Scelo triangle.
+
+    Use it when the triangle comes from a spreadsheet or a matrix rather
+    than from a long claims file (for that, use ``triangle``). The figures
+    are not changed; the result is what ``chain_ladder``, ``mack``, ``bf``,
+    ``cape_cod`` and ``bootstrap`` take.
+
+    Parameters
+    ----------
+    data : DataFrame, ndarray or list of rows
+        The figures, NaN (or None) in the cells that are not yet observed.
+        A DataFrame keeps its column labels when every one is a whole
+        number (``0``, ``"0"`` or ``"dev 0"``); otherwise the columns are
+        relabelled 0, 1, 2, ... in order. A column named like an origin
+        (``origin``, ``accident_year``, ...) supplies the origin labels and
+        is taken out of the figures; without one the index is used.
+    origins : sequence, optional
+        Origin labels, one per row. Left out, they come from the
+        DataFrame's origin column or index, or are 0, 1, 2, ...
+    cumulative : bool, default True
+        States what the figures are: ``True`` for cumulative amounts,
+        ``False`` for incremental ones. Nothing is converted.
+
+    Returns
+    -------
+    Table
+        The triangle, index ``origin``, columns ``dev`` 0, 1, 2, ...
+
+    Examples
+    --------
+    >>> tri = sc.from_wide([[100, 150, 175], [110, 160, None], [120, None, None]], origins=[2019, 2020, 2021])
+    """
     if isinstance(data, pd.DataFrame):
         df = data.copy()
-        df.columns = [int(c) if str(c).lstrip("dev ").strip().isdigit() else c for c in df.columns]
-        if not all(isinstance(c, int) for c in df.columns):
-            df.columns = list(range(df.shape[1]))
+        if origins is None:
+            oc = find_column(df.columns, COLUMN_ALIASES["origin"])
+            if oc is not None:  # an origin column is the row labels, not a development period
+                df = df.set_index(oc)
+        else:
+            df.index = list(origins)
+        labels = [str(c).lstrip("dev ").strip() for c in df.columns]
+        df.columns = [int(c) for c in labels] if all(c.isdigit() for c in labels) else list(range(df.shape[1]))
+        df = df.apply(pd.to_numeric, errors="coerce")
     else:
         arr = np.asarray(data, dtype=float)
         df = pd.DataFrame(arr, index=list(origins) if origins is not None else list(range(arr.shape[0])), columns=list(range(arr.shape[1])))
@@ -175,7 +263,20 @@ def _as_array(tri: Union[pd.DataFrame, np.ndarray]) -> Tuple[np.ndarray, List[An
 
 
 def is_cumulative(tri: pd.DataFrame) -> bool:
-    """True when the triangle is cumulative (by its attrs, else by never-decreasing rows)."""
+    """Tell whether a triangle holds cumulative amounts (True) or incremental ones (False).
+
+    Parameters
+    ----------
+    tri : Table, DataFrame or ndarray
+        The triangle. One made by ``triangle`` or ``from_wide`` answers from
+        the form it was built in; a plain table or matrix is judged
+        cumulative when no row ever decreases from one lag to the next.
+
+    Returns
+    -------
+    bool
+        ``True`` for cumulative, ``False`` for incremental.
+    """
     if getattr(tri, "attrs", {}).get("scelo_triangle"):
         return bool(tri.attrs.get("cumulative", True))
     arr, _, _ = _as_array(tri)
@@ -184,7 +285,21 @@ def is_cumulative(tri: pd.DataFrame) -> bool:
 
 
 def to_incremental(tri: pd.DataFrame) -> Table:
-    """Cumulative → incremental."""
+    """Convert a cumulative triangle to an incremental one: each cell becomes the amount in that development lag alone.
+
+    Parameters
+    ----------
+    tri : Table, DataFrame or ndarray
+        The triangle: rows are origin periods, columns are development lags,
+        NaN where a cell is not yet observed. Make one with ``triangle`` (from
+        a long claims file) or ``from_wide`` (from a wide table or matrix).
+
+    Returns
+    -------
+    Table
+        The incremental triangle (index ``origin``, columns ``dev``). A
+        triangle that is already incremental is returned unchanged.
+    """
     if not is_cumulative(tri):
         return tri
     arr, idx, cols = _as_array(tri)
@@ -195,7 +310,21 @@ def to_incremental(tri: pd.DataFrame) -> Table:
 
 
 def to_cumulative(tri: pd.DataFrame) -> Table:
-    """Incremental → cumulative."""
+    """Convert an incremental triangle to a cumulative one: each cell becomes the running total along development.
+
+    Parameters
+    ----------
+    tri : Table, DataFrame or ndarray
+        The triangle: rows are origin periods, columns are development lags,
+        NaN where a cell is not yet observed. Make one with ``triangle`` (from
+        a long claims file) or ``from_wide`` (from a wide table or matrix).
+
+    Returns
+    -------
+    Table
+        The cumulative triangle (index ``origin``, columns ``dev``). A
+        triangle that is already cumulative is returned unchanged.
+    """
     if is_cumulative(tri):
         return tri
     arr, idx, cols = _as_array(tri)
@@ -211,7 +340,26 @@ def _cum(tri: pd.DataFrame) -> np.ndarray:
 
 
 def latest_diagonal(tri: pd.DataFrame) -> pd.Series:
-    """Latest cumulative value per origin (the paid-to-date)."""
+    """Read the latest diagonal of a triangle: the most recent cumulative amount of each origin (the paid- or incurred-to-date).
+
+    Parameters
+    ----------
+    tri : Table, DataFrame or ndarray
+        The triangle: rows are origin periods, columns are development lags,
+        NaN where a cell is not yet observed. Make one with ``triangle`` (from
+        a long claims file) or ``from_wide`` (from a wide table or matrix).
+        An incremental triangle is accumulated first.
+
+    Returns
+    -------
+    Series
+        Named ``latest``, one value per origin (NaN for an origin with no
+        observed cell).
+
+    Examples
+    --------
+    >>> sc.latest_diagonal(sc.triangle(sc.sample("claims")))
+    """
     C = _cum(tri)
     idx = list(tri.index) if isinstance(tri, pd.DataFrame) else list(range(C.shape[0]))
     latest = []
@@ -223,7 +371,13 @@ def latest_diagonal(tri: pd.DataFrame) -> pd.Series:
 
 # ── development factors ─────────────────────────────────────────────────────
 
+_AVERAGES = ("volume", "simple", "regression")
+
+
 def _factors(C: np.ndarray, average: str = "volume", n_periods: Optional[int] = None) -> Dict[str, np.ndarray]:
+    average = str(average).lower()
+    if average not in _AVERAGES:
+        raise ValueError(f"average must be one of 'volume', 'simple', 'regression', not {average!r}")
     """Age-to-age factors with Mack's σ² and the column volumes S_k."""
     n_o, n_d = C.shape
     f = np.ones(n_d - 1)
@@ -264,7 +418,32 @@ def _factors(C: np.ndarray, average: str = "volume", n_periods: Optional[int] = 
 
 
 def ata(tri: pd.DataFrame) -> Table:
-    """Age-to-age factor table: one row per origin, plus the volume-weighted and simple averages."""
+    """Tabulate the age-to-age (ATA) factors of a triangle: for each origin, the ratio of each cumulative amount to the one a lag earlier.
+
+    The individual ratios C(o,k+1) / C(o,k) show how each origin developed;
+    the two average rows under them are the link ratios a chain ladder
+    would select.
+
+    Parameters
+    ----------
+    tri : Table, DataFrame or ndarray
+        The triangle: rows are origin periods, columns are development lags,
+        NaN where a cell is not yet observed. Make one with ``triangle`` (from
+        a long claims file) or ``from_wide`` (from a wide table or matrix).
+        An incremental triangle is accumulated first.
+
+    Returns
+    -------
+    Table
+        One row per origin and one column per development step (``0→1``,
+        ``1→2``, ...), NaN where either cell is missing or the earlier one
+        is 0, followed by the rows ``volume-weighted`` (Σ C(o,k+1) /
+        Σ C(o,k)) and ``simple average`` (the mean of the ratios).
+
+    Examples
+    --------
+    >>> sc.ata(sc.triangle(sc.sample("claims")))
+    """
     C = _cum(tri)
     idx = list(tri.index) if isinstance(tri, pd.DataFrame) else list(range(C.shape[0]))
     cols = list(tri.columns) if isinstance(tri, pd.DataFrame) else list(range(C.shape[1]))
@@ -280,7 +459,50 @@ def ata(tri: pd.DataFrame) -> Table:
 
 
 def ldf(tri: pd.DataFrame, average: str = "volume", n_periods: Optional[int] = None, tail_factor: float = 1.0) -> pd.Series:
-    """Selected link ratios f_k (``average`` = volume / simple / regression; ``n_periods`` = latest n only) with a tail."""
+    """Select the loss development factors (LDFs, also called link ratios) of a triangle: one factor per development step, then the tail.
+
+    Factor f_k takes a cumulative amount from lag k to lag k+1. Their
+    product from a lag onward is the cumulative development factor ``cdf``
+    gives.
+
+    Parameters
+    ----------
+    tri : Table, DataFrame or ndarray
+        The triangle: rows are origin periods, columns are development lags,
+        NaN where a cell is not yet observed. Make one with ``triangle`` (from
+        a long claims file) or ``from_wide`` (from a wide table or matrix).
+        An incremental triangle is accumulated first.
+    average : str, default "volume"
+        How each link ratio (the factor from one development lag to the next)
+        is averaged over the origins:
+
+        - ``"volume"``: volume-weighted, f_k = Σ C(o,k+1) / Σ C(o,k), the
+          classical chain-ladder factor;
+        - ``"simple"``: the plain mean of the individual ratios
+          C(o,k+1) / C(o,k);
+        - ``"regression"``: least squares through the origin,
+          Σ C(o,k)·C(o,k+1) / Σ C(o,k)².
+
+        Any other value is refused.
+    n_periods : int, optional
+        Use only the latest ``n_periods`` origins that have both cells for
+        each factor (for example 3 for a three-year average). Left out, all
+        origins are used.
+    tail_factor : float, default 1.0
+        Factor for development beyond the last lag of the triangle (1.0 = the
+        oldest origin is fully developed). ``tail`` estimates one from the
+        pattern of the link ratios.
+
+    Returns
+    -------
+    Series
+        Named ``ldf``: one factor per development step (``0→1``, ``1→2``,
+        ...) and a last entry ``tail`` holding ``tail_factor``.
+
+    Examples
+    --------
+    >>> sc.ldf(sc.triangle(sc.sample("claims")), average="simple", n_periods=3)
+    """
     C = _cum(tri)
     cols = list(tri.columns) if isinstance(tri, pd.DataFrame) else list(range(C.shape[1]))
     f = _factors(C, average, n_periods)["f"]
@@ -289,7 +511,49 @@ def ldf(tri: pd.DataFrame, average: str = "volume", n_periods: Optional[int] = N
 
 
 def cdf(tri: pd.DataFrame, average: str = "volume", n_periods: Optional[int] = None, tail_factor: float = 1.0) -> pd.Series:
-    """Cumulative development factors to ultimate, one per development lag."""
+    """Compute the cumulative development factors (CDFs) of a triangle: the factor that takes the amount at each lag to ultimate.
+
+    CDF_k is the product of the loss development factors from lag k onward,
+    tail included, so ultimate = latest amount × CDF at the origin's latest
+    lag, and 1 / CDF is the share already developed.
+
+    Parameters
+    ----------
+    tri : Table, DataFrame or ndarray
+        The triangle: rows are origin periods, columns are development lags,
+        NaN where a cell is not yet observed. Make one with ``triangle`` (from
+        a long claims file) or ``from_wide`` (from a wide table or matrix).
+        An incremental triangle is accumulated first.
+    average : str, default "volume"
+        How each link ratio (the factor from one development lag to the next)
+        is averaged over the origins:
+
+        - ``"volume"``: volume-weighted, f_k = Σ C(o,k+1) / Σ C(o,k), the
+          classical chain-ladder factor;
+        - ``"simple"``: the plain mean of the individual ratios
+          C(o,k+1) / C(o,k);
+        - ``"regression"``: least squares through the origin,
+          Σ C(o,k)·C(o,k+1) / Σ C(o,k)².
+
+        Any other value is refused.
+    n_periods : int, optional
+        Use only the latest ``n_periods`` origins that have both cells for
+        each factor. Left out, all origins are used.
+    tail_factor : float, default 1.0
+        Factor for development beyond the last lag of the triangle (1.0 = the
+        oldest origin is fully developed). ``tail`` estimates one from the
+        pattern of the link ratios.
+
+    Returns
+    -------
+    Series
+        Named ``cdf``, indexed by development lag: the factor to ultimate
+        from that lag (the last lag carries ``tail_factor``).
+
+    Examples
+    --------
+    >>> sc.cdf(sc.triangle(sc.sample("claims")))
+    """
     f = ldf(tri, average, n_periods, tail_factor).to_numpy()
     c = np.cumprod(f[::-1])[::-1]
     cols = list(tri.columns) if isinstance(tri, pd.DataFrame) else list(range(len(f)))
@@ -300,7 +564,44 @@ def cdf(tri: pd.DataFrame, average: str = "volume", n_periods: Optional[int] = N
 
 @dataclass
 class ReservingResult:
-    """Output of a reserving method: per-origin table plus totals. Prints as the reserve table."""
+    """Hold what a reserving method returns: the per-origin table and the book totals. Printing it shows a headline, then the table.
+
+    ``chain_ladder``, ``mack``, ``bf``, ``cape_cod`` and ``bootstrap`` all
+    return one. IBNR (incurred but not reported) here means ultimate minus
+    the latest diagonal: on a paid triangle that is the whole outstanding
+    reserve, on an incurred triangle it is the pure IBNR.
+
+    Attributes
+    ----------
+    method : str
+        ``"chain-ladder"``, ``"mack"``, ``"bornhuetter-ferguson"``,
+        ``"cape-cod"`` or ``"bootstrap"``.
+    table : Table
+        One row per origin and a ``total`` row: ``latest``, ``cdf``
+        (cumulative development factor), ``pct_developed``, ``ultimate``,
+        ``ibnr``, plus the method's own columns.
+    ibnr : float
+        Total reserve: ultimate − latest, summed over the origins.
+    ultimate : float
+        Total ultimate.
+    latest : float
+        Total of the latest diagonal.
+    factors : ndarray
+        The selected link ratios, one per development step.
+    cdf : ndarray
+        The cumulative development factors to ultimate, one per lag.
+    se : float or None
+        Standard error of the total reserve, for the methods that give one
+        (``mack``, ``bootstrap``).
+    cv : float or None
+        Coefficient of variation: ``se`` / ``ibnr``.
+    detail : dict
+        The method's working figures (see each method).
+
+    Other members: ``reserve`` is another name for ``ibnr``; ``summary()``
+    returns the headline figures (method, latest, ultimate, ibnr and, where
+    there is one, se and cv) as a Series.
+    """
 
     method: str
     table: Table
@@ -369,7 +670,56 @@ def _table(idx: List[Any], latest: np.ndarray, ult: np.ndarray, extra: Optional[
 
 @tool
 def chain_ladder(tri: pd.DataFrame, average: str = "volume", n_periods: Optional[int] = None, tail_factor: float = 1.0) -> ReservingResult:
-    """Chain ladder: volume-weighted link ratios, CDF to ultimate, IBNR = ultimate − latest."""
+    """Project a triangle to ultimate with the chain-ladder method and give the reserve per origin.
+
+    The link ratio of each development step is averaged over the origins,
+    the ratios are multiplied into a cumulative development factor (CDF)
+    per lag, and each origin's ultimate is its latest cumulative amount
+    times the CDF at its latest lag. The reserve, shown as IBNR (incurred
+    but not reported), is ultimate − latest.
+
+    Parameters
+    ----------
+    tri : Table, DataFrame or ndarray
+        The triangle (see ``triangle`` and ``from_wide``), cumulative or
+        incremental. A long claims file is also accepted: it is turned into a
+        triangle first with ``triangle(tri)`` and its inferred columns.
+    average : str, default "volume"
+        How each link ratio (the factor from one development lag to the next)
+        is averaged over the origins:
+
+        - ``"volume"``: volume-weighted, f_k = Σ C(o,k+1) / Σ C(o,k), the
+          classical chain-ladder factor;
+        - ``"simple"``: the plain mean of the individual ratios
+          C(o,k+1) / C(o,k);
+        - ``"regression"``: least squares through the origin,
+          Σ C(o,k)·C(o,k+1) / Σ C(o,k)².
+
+        Any other value is refused.
+    n_periods : int, optional
+        Use only the latest ``n_periods`` origins that have both cells for
+        each link ratio. Left out, all origins are used.
+    tail_factor : float, default 1.0
+        Factor for development beyond the last lag of the triangle (1.0 = the
+        oldest origin is fully developed). ``tail`` estimates one from the
+        pattern of the link ratios.
+
+    Returns
+    -------
+    ReservingResult
+        Prints as a headline plus the per-origin table. ``.table`` has one row
+        per origin and a ``total`` row, with columns ``latest`` (cumulative
+        amount to date), ``cdf`` (cumulative development factor to ultimate
+        at the origin's latest lag), ``pct_developed`` (1 / cdf),
+        ``ultimate`` and ``ibnr`` (ultimate − latest).
+        ``.factors`` holds the link ratios, ``.cdf`` the factors to ultimate,
+        and ``.detail`` Mack's ``sigma2`` and the column volumes ``S``.
+
+    Examples
+    --------
+    >>> cl = sc.chain_ladder(sc.sample("claims"))
+    >>> cl.ibnr, cl.table
+    """
     tri = triangle(tri) if not getattr(tri, "attrs", {}).get("scelo_triangle") and _looks_long(tri) else tri
     C = _cum(tri)
     idx = list(tri.index) if isinstance(tri, pd.DataFrame) else list(range(C.shape[0]))
@@ -384,11 +734,61 @@ def chain_ladder(tri: pd.DataFrame, average: str = "volume", n_periods: Optional
 
 @tool
 def mack(tri: pd.DataFrame, average: str = "volume", tail_factor: float = 1.0) -> ReservingResult:
-    """Mack (1993) chain ladder: the CL point estimate with the full MSE (process + parameter, inter-origin covariance).
+    """Run the chain ladder with Mack's (1993) standard error: the same reserve, plus how uncertain it is.
 
-    σ̂²_k = Σ C(o,k)(C(o,k+1)/C(o,k) − f̂_k)² / (n_k − 1); the last σ² uses Mack's
-    extrapolation min(σ⁴_{k−1}/σ²_{k−2}, σ²_{k−2}, σ²_{k−1}). Per-origin MSE
-    and the total with the covariance term; SE = √MSE, CV = SE / IBNR.
+    The point estimate is the chain ladder's. The mean squared error (MSE)
+    of each origin's reserve adds process error and parameter (estimation)
+    error; the total also carries the covariance between origins that share
+    the same estimated factors. SE (standard error) = √MSE and CV
+    (coefficient of variation) = SE / IBNR (incurred but not reported, the
+    reserve).
+
+    σ̂²_k = Σ C(o,k)(C(o,k+1)/C(o,k) − f̂_k)² / (n_k − 1); where a step has
+    fewer than two observations σ² uses Mack's extrapolation
+    min(σ⁴_{k−1}/σ²_{k−2}, σ²_{k−2}, σ²_{k−1}).
+
+    Parameters
+    ----------
+    tri : Table, DataFrame or ndarray
+        The triangle (see ``triangle`` and ``from_wide``), cumulative or
+        incremental. A long claims file is also accepted: it is turned into a
+        triangle first with ``triangle(tri)`` and its inferred columns.
+    average : str, default "volume"
+        How each link ratio (the factor from one development lag to the next)
+        is averaged over the origins:
+
+        - ``"volume"``: volume-weighted, f_k = Σ C(o,k+1) / Σ C(o,k), the
+          classical chain-ladder factor;
+        - ``"simple"``: the plain mean of the individual ratios
+          C(o,k+1) / C(o,k);
+        - ``"regression"``: least squares through the origin,
+          Σ C(o,k)·C(o,k+1) / Σ C(o,k)².
+
+        Any other value is refused.
+        Mack's formula is derived for ``"volume"``.
+    tail_factor : float, default 1.0
+        Factor for development beyond the last lag of the triangle (1.0 = the
+        oldest origin is fully developed). ``tail`` estimates one from the
+        pattern of the link ratios.
+        The tail adds no variance of its own.
+
+    Returns
+    -------
+    ReservingResult
+        Prints as a headline plus the per-origin table. ``.table`` has one row
+        per origin and a ``total`` row, with columns ``latest`` (cumulative
+        amount to date), ``cdf`` (cumulative development factor to ultimate
+        at the origin's latest lag), ``pct_developed`` (1 / cdf),
+        ``ultimate`` and ``ibnr`` (ultimate − latest),
+        plus ``se`` (standard error of the reserve) and ``cv`` (se / ibnr).
+        ``.se`` and ``.cv`` are the total's; ``.detail`` holds ``sigma2``,
+        the column volumes ``S`` and ``mse_by_origin``. ±1.96 × SE is a
+        normal-approximation interval, not a tail quantile.
+
+    Examples
+    --------
+    >>> mk = sc.mack(sc.sample("claims"))
+    >>> mk.ibnr, mk.se, mk.cv
     """
     tri = triangle(tri) if not getattr(tri, "attrs", {}).get("scelo_triangle") and _looks_long(tri) else tri
     C = _cum(tri)
@@ -440,12 +840,67 @@ def mack(tri: pd.DataFrame, average: str = "volume", tail_factor: float = 1.0) -
 def bf(tri: pd.DataFrame, apriori: Union[None, float, Sequence[float], pd.Series, ReservingResult] = None,
        premium: Union[None, Sequence[float], pd.Series] = None, elr: Optional[float] = None,
        average: str = "volume", tail_factor: float = 1.0) -> ReservingResult:
-    """Bornhuetter–Ferguson: reserve = a-priori ultimate × (1 − 1/CDF).
+    """Reserve a triangle with the Bornhuetter-Ferguson (BF) method: an a-priori ultimate times the share still to develop.
 
-    The a-priori ultimate per origin comes from, in order: ``apriori`` (a
-    number, a per-origin sequence, or a chain-ladder result whose ultimates
-    seed it), ``premium × elr``, or the book-average chain-ladder ultimate
-    (the IDE's standalone default: a flat ELR would cancel back to CL).
+    Reserve = a-priori ultimate × (1 − 1/CDF), where CDF is the chain-ladder
+    cumulative development factor at the origin's latest lag, so 1 − 1/CDF
+    is the share of the ultimate not yet reported. Unlike the chain ladder,
+    the reserve does not move with the latest diagonal, which steadies the
+    young origins. The a-priori ultimate per origin is taken from the first
+    of these that is given: ``apriori``; ``premium`` × ``elr``; otherwise
+    the average chain-ladder ultimate of the book, the same for every
+    origin.
+
+    Parameters
+    ----------
+    tri : Table, DataFrame or ndarray
+        The triangle (see ``triangle`` and ``from_wide``), cumulative or
+        incremental. A long claims file is also accepted: it is turned into a
+        triangle first with ``triangle(tri)`` and its inferred columns.
+    apriori : float, sequence, Series or ReservingResult, optional
+        The a-priori (expected) ultimate: one number used for every origin;
+        one value per origin, oldest first; or the result of another method
+        (for example ``chain_ladder(tri)``), whose per-origin ultimates are
+        used.
+    premium : sequence or Series, optional
+        Premium per origin, oldest first. Used only together with ``elr``.
+    elr : float, optional
+        Expected loss ratio (ELR) as a fraction (0.7 = 70 %): the a-priori
+        ultimate is ``premium`` × ``elr``.
+    average : str, default "volume"
+        How each link ratio (the factor from one development lag to the next)
+        is averaged over the origins:
+
+        - ``"volume"``: volume-weighted, f_k = Σ C(o,k+1) / Σ C(o,k), the
+          classical chain-ladder factor;
+        - ``"simple"``: the plain mean of the individual ratios
+          C(o,k+1) / C(o,k);
+        - ``"regression"``: least squares through the origin,
+          Σ C(o,k)·C(o,k+1) / Σ C(o,k)².
+
+        Any other value is refused.
+    tail_factor : float, default 1.0
+        Factor for development beyond the last lag of the triangle (1.0 = the
+        oldest origin is fully developed). ``tail`` estimates one from the
+        pattern of the link ratios.
+
+    Returns
+    -------
+    ReservingResult
+        Prints as a headline plus the per-origin table. ``.table`` has one row
+        per origin and a ``total`` row, with columns ``latest`` (cumulative
+        amount to date), ``cdf`` (cumulative development factor to ultimate
+        at the origin's latest lag), ``pct_developed`` (1 / cdf),
+        ``ultimate`` and ``ibnr`` (ultimate − latest),
+        plus ``apriori`` (the a-priori ultimate used) and ``pct_unreported``
+        (1 − 1/cdf). Here ``ultimate`` = latest + reserve. The basis line
+        names where the a-priori came from; so does
+        ``.detail["apriori_source"]``.
+
+    Examples
+    --------
+    >>> tri = sc.triangle(sc.sample("claims"))
+    >>> sc.bf(tri, premium=[800_000] * 7, elr=0.7)
     """
     tri = triangle(tri) if not getattr(tri, "attrs", {}).get("scelo_triangle") and _looks_long(tri) else tri
     C = _cum(tri)
@@ -481,7 +936,54 @@ def bf(tri: pd.DataFrame, apriori: Union[None, float, Sequence[float], pd.Series
 
 @tool
 def cape_cod(tri: pd.DataFrame, premium: Union[Sequence[float], pd.Series], average: str = "volume", tail_factor: float = 1.0) -> ReservingResult:
-    """Cape Cod (Stanard–Bühlmann): ELR = Σ latest / Σ (premium × %developed), then BF with that ELR."""
+    """Reserve a triangle with the Cape Cod (Stanard-Bühlmann) method: one loss ratio for the whole book, estimated from the triangle itself.
+
+    The expected loss ratio (ELR) is the claims to date over the premium
+    "used up" so far: ELR = Σ latest / Σ (premium / CDF), where CDF is the
+    chain-ladder cumulative development factor at each origin's latest lag.
+    The reserve is then Bornhuetter-Ferguson's with that ratio:
+    premium × ELR × (1 − 1/CDF).
+
+    Parameters
+    ----------
+    tri : Table, DataFrame or ndarray
+        The triangle (see ``triangle`` and ``from_wide``), cumulative or
+        incremental. A long claims file is also accepted: it is turned into a
+        triangle first with ``triangle(tri)`` and its inferred columns.
+    premium : sequence or Series
+        Premium per origin, oldest first, one value per row of the triangle.
+    average : str, default "volume"
+        How each link ratio (the factor from one development lag to the next)
+        is averaged over the origins:
+
+        - ``"volume"``: volume-weighted, f_k = Σ C(o,k+1) / Σ C(o,k), the
+          classical chain-ladder factor;
+        - ``"simple"``: the plain mean of the individual ratios
+          C(o,k+1) / C(o,k);
+        - ``"regression"``: least squares through the origin,
+          Σ C(o,k)·C(o,k+1) / Σ C(o,k)².
+
+        Any other value is refused.
+    tail_factor : float, default 1.0
+        Factor for development beyond the last lag of the triangle (1.0 = the
+        oldest origin is fully developed). ``tail`` estimates one from the
+        pattern of the link ratios.
+
+    Returns
+    -------
+    ReservingResult
+        Prints as a headline plus the per-origin table. ``.table`` has one row
+        per origin and a ``total`` row, with columns ``latest`` (cumulative
+        amount to date), ``cdf`` (cumulative development factor to ultimate
+        at the origin's latest lag), ``pct_developed`` (1 / cdf),
+        ``ultimate`` and ``ibnr`` (ultimate − latest),
+        plus ``premium`` and ``used_premium`` (premium / cdf). The basis line
+        and ``.detail["elr"]`` give the loss ratio found.
+
+    Examples
+    --------
+    >>> sc.cape_cod(sc.triangle(sc.sample("claims")), premium=[800_000] * 7)
+    """
     tri = triangle(tri) if not getattr(tri, "attrs", {}).get("scelo_triangle") and _looks_long(tri) else tri
     C = _cum(tri)
     idx = list(tri.index) if isinstance(tri, pd.DataFrame) else list(range(C.shape[0]))
@@ -501,11 +1003,64 @@ def cape_cod(tri: pd.DataFrame, premium: Union[Sequence[float], pd.Series], aver
 
 @tool
 def bootstrap(tri: pd.DataFrame, n: int = 1000, seed: Optional[int] = 42, process: bool = True, average: str = "volume") -> ReservingResult:
-    """ODP bootstrap (England & Verrall): resample scaled Pearson residuals, refit, project, add gamma process error.
+    """Simulate the distribution of the reserve by bootstrapping the triangle (over-dispersed Poisson model, England & Verrall).
 
-    Returns the mean reserve with SE and the p5 / p50 / p75 / p95 / p99
-    quantiles of the total in ``detail`` (and the simulated totals in
-    ``detail["totals"]``).
+    The chain ladder is fitted, the scaled Pearson residuals of the
+    incremental amounts are resampled with replacement to make ``n``
+    pseudo-triangles, each is refitted by chain ladder and projected, and
+    (with ``process=True``) every future increment is drawn from a gamma
+    distribution so that process error is included as well as estimation
+    error. The result is a full distribution of the reserve, not only a
+    standard error. ODP stands for over-dispersed Poisson.
+
+    Parameters
+    ----------
+    tri : Table, DataFrame or ndarray
+        The triangle (see ``triangle`` and ``from_wide``), cumulative or
+        incremental. A long claims file is also accepted: it is turned into a
+        triangle first with ``triangle(tri)`` and its inferred columns.
+    n : int, default 1000
+        Number of simulated pseudo-triangles.
+    seed : int, optional, default 42
+        Seed of the random generator, so the same call gives the same
+        figures. ``None`` gives a different draw each time.
+    process : bool, default True
+        ``True`` adds process error (gamma draws with mean equal to the
+        projected increment and variance φ × mean); ``False`` leaves
+        estimation error only.
+    average : str, default "volume"
+        How each link ratio (the factor from one development lag to the next)
+        is averaged over the origins:
+
+        - ``"volume"``: volume-weighted, f_k = Σ C(o,k+1) / Σ C(o,k), the
+          classical chain-ladder factor;
+        - ``"simple"``: the plain mean of the individual ratios
+          C(o,k+1) / C(o,k);
+        - ``"regression"``: least squares through the origin,
+          Σ C(o,k)·C(o,k+1) / Σ C(o,k)².
+
+        Any other value is refused.
+
+    Returns
+    -------
+    ReservingResult
+        Prints as a headline plus the per-origin table. ``.table`` has one row
+        per origin and a ``total`` row, with columns ``latest`` (cumulative
+        amount to date), ``cdf`` (cumulative development factor to ultimate
+        at the origin's latest lag), ``pct_developed`` (1 / cdf),
+        ``ultimate`` and ``ibnr`` (ultimate − latest),
+        plus ``se`` (standard deviation of the simulated reserve). Here
+        ``ibnr`` is the MEAN simulated reserve, so it is close to but not
+        equal to the chain-ladder figure. ``.se`` and ``.cv`` are the
+        total's. ``.detail`` holds ``p5``, ``p50``, ``p75``, ``p95`` and
+        ``p99`` (quantiles of the total reserve), ``totals`` (every
+        simulated total), ``by_origin`` (simulations × origins) and ``phi``
+        (the dispersion φ). No tail factor is applied.
+
+    Examples
+    --------
+    >>> bs = sc.bootstrap(sc.sample("claims"), n=500, seed=1)
+    >>> bs.ibnr, bs.detail["p95"]
     """
     tri = triangle(tri) if not getattr(tri, "attrs", {}).get("scelo_triangle") and _looks_long(tri) else tri
     C = _cum(tri)
@@ -564,10 +1119,47 @@ def bootstrap(tri: pd.DataFrame, n: int = 1000, seed: Optional[int] = 42, proces
 
 
 def tail(factors: Union[pd.Series, Sequence[float]], method: str = "exponential", n_fit: Optional[int] = None, horizon: int = 50) -> float:
-    """Tail factor from the development pattern: fit ln(f_k − 1) ~ a + b·k (``exponential``) or inverse-power (``power``) and extrapolate.
+    """Estimate a tail factor: the development still to come after the last lag of the triangle, extrapolated from the link ratios.
 
-    Returns the product of the extrapolated factors over ``horizon`` further periods.
+    A curve is fitted to the link ratios that are above 1 and continued for
+    ``horizon`` further periods; the tail factor is the product of the
+    extrapolated ratios. Pass it as ``tail_factor`` to ``chain_ladder``,
+    ``mack``, ``bf`` or ``cape_cod``.
+
+    Parameters
+    ----------
+    factors : Series or sequence of float
+        The link ratios in development order, for example ``ldf(tri)`` or a
+        result's ``.factors``. Ratios at or below 1 (and the ``tail`` entry
+        of ``ldf``) are left out of the fit.
+    method : str, default "exponential"
+        The curve fitted to f_k − 1, where k = 1, 2, ... counts the ratios
+        kept:
+
+        - ``"exponential"``: exponential decay, ln(f_k − 1) = a + b·k;
+        - ``"power"``: inverse power, ln(f_k − 1) = a + b·ln k, a slower
+          decay that gives a heavier tail.
+
+        Any other value is refused.
+    n_fit : int, optional
+        Fit only the last ``n_fit`` ratios. Left out, all ratios above 1
+        are used.
+    horizon : int, default 50
+        Number of further development periods to extrapolate over.
+
+    Returns
+    -------
+    float
+        The tail factor (1.0 when no ratio is above 1).
+
+    Examples
+    --------
+    >>> tri = sc.triangle(sc.sample("claims"))
+    >>> sc.chain_ladder(tri, tail_factor=sc.tail(sc.ldf(tri)))
     """
+    method = str(method).lower()
+    if method not in ("exponential", "power"):
+        raise ValueError(f"method must be 'exponential' or 'power', not {method!r}")
     f = np.asarray(list(factors), dtype=float)
     f = f[np.isfinite(f) & (f > 1)]
     if f.size == 0:
@@ -589,7 +1181,44 @@ def tail(factors: Union[pd.Series, Sequence[float]], method: str = "exponential"
 
 @tool
 def reserve(df: pd.DataFrame, n_boot: int = 1000, seed: Optional[int] = 42, **triangle_kwargs: Any) -> Table:
-    """One line from a claims file (or a triangle) to a reserve summary: chain ladder, Mack, BF, ODP bootstrap side by side."""
+    """Run the four reserving methods on a claims file (or a triangle) and set their answers side by side.
+
+    Builds the triangle with ``triangle``, then runs ``chain_ladder``,
+    ``mack``, ``bf`` (Bornhuetter-Ferguson, seeded with the chain-ladder
+    ultimates) and ``bootstrap`` (over-dispersed Poisson) with their
+    defaults. IBNR (incurred but not reported) is ultimate − latest.
+
+    Parameters
+    ----------
+    df : DataFrame or Table
+        A long claims file, one row per amount (columns inferred as in
+        ``triangle``), or a triangle.
+    n_boot : int, default 1000
+        Number of bootstrap simulations.
+    seed : int, optional, default 42
+        Seed of the bootstrap; ``None`` for a different draw each time.
+    **triangle_kwargs : str or bool
+        Passed to ``triangle`` when ``df`` is a claims file: ``origin``,
+        ``dev``, ``value``, ``payment``, ``cumulative``,
+        ``incremental_input``.
+
+    Returns
+    -------
+    Table
+        One row per method (``chain-ladder``, ``mack``,
+        ``bornhuetter-ferguson``, ``bootstrap``) with columns ``latest``,
+        ``ultimate``, ``ibnr``, ``se`` and ``cv`` (standard error and
+        coefficient of variation of the reserve; Mack and bootstrap only)
+        and ``p95`` / ``p99`` (quantiles of the bootstrap reserve). The
+        notes give the Mack ±1.96 × SE interval. The full results and the
+        triangle are in ``attrs["results"]`` under ``chain_ladder``,
+        ``mack``, ``bf``, ``bootstrap`` and ``triangle``.
+
+    Examples
+    --------
+    >>> sc.reserve(sc.sample("claims"))
+    >>> sc.reserve(sc.sample("claims"), value="incurred", n_boot=500)
+    """
     tri = df if getattr(df, "attrs", {}).get("scelo_triangle") else triangle(df, **triangle_kwargs)
     cl = chain_ladder(tri)
     mk = mack(tri)

@@ -25,7 +25,59 @@ _NOTE_PREFIX = "  · "
 
 
 class Table(pd.DataFrame):
-    """A DataFrame with ``title``, ``notes``, ``basis`` and ``provenance``."""
+    """Hold a table of results together with what a reader needs to trust it: a pandas DataFrame with a title, a basis, notes and a provenance stamp.
+
+    Every table-shaped Scelo result is a ``Table``. It is a real
+    ``pandas.DataFrame``, so you slice, merge, plot and save it as usual;
+    the extra attributes travel with it through most pandas operations.
+    Printing it (or showing it in a notebook) prints the figures and then
+    the title, the basis, each note and, once stamped, the provenance
+    line, so the caveat is on screen whenever the number is.
+
+    Parameters
+    ----------
+    data : DataFrame, dict, array or similar
+        The table's content: anything ``pandas.DataFrame`` accepts. When
+        it is itself a ``Table`` its title, notes, basis, provenance and
+        stage are carried over unless given again here.
+    *args, **kwargs
+        Passed to ``pandas.DataFrame`` (``columns=``, ``index=`` …).
+    title : str, optional
+        One line naming the table.
+    notes : list of str, optional
+        The caveats and explanations a reader should see with the
+        figures, one string each.
+    basis : str, optional
+        One line stating the basis the figures rest on, for example
+        ``"Gompertz-Makeham (illustrative) · i = 4 %"``.
+    provenance : dict, optional
+        The stamp ``scelo.hard`` writes (content hash, time, versions,
+        audit steps). Leave it to ``hard``.
+    stage : str, optional
+        A label for where the table stands in the pipeline:
+
+        * ``"soft"``: data still being prepared (loaded, profiled,
+          cleaned). The default.
+        * ``"hard"``: a result, the output of a tool or a table stamped
+          by ``scelo.hard``.
+
+        It is a label only; no function behaves differently because of
+        it.
+
+    Attributes
+    ----------
+    title, notes, basis, provenance, stage
+        As above. ``notes`` is a list you can append to (or use
+        :meth:`note`).
+    df : DataFrame
+        A plain ``pandas.DataFrame`` copy without the Scelo attributes.
+
+    Examples
+    --------
+    >>> t = sc.Table({"x": [1, 2]}, title="two rows", notes=["toy data"])
+    >>> t.notes
+    ['toy data']
+    """
 
     _metadata = ["title", "notes", "basis", "provenance", "stage"]
 
@@ -103,17 +155,45 @@ class Table(pd.DataFrame):
 
     # convenience -------------------------------------------------------------------
     def note(self, text: str) -> "Table":
-        """Append a note (returns self, for chaining)."""
+        """Add one note to the table.
+
+        Parameters
+        ----------
+        text : str
+            The caveat or explanation to add; it prints under the table.
+
+        Returns
+        -------
+        Table
+            The same table, so calls can be chained.
+        """
         self.notes.append(text)
         return self
 
     @property
     def df(self) -> pd.DataFrame:
-        """A plain ``pandas.DataFrame`` copy (drops the Scelo metadata)."""
+        """Give the table as a plain ``pandas.DataFrame``, without the title, basis, notes and provenance.
+
+        Returns
+        -------
+        DataFrame
+            The same figures as an ordinary frame.
+        """
         return pd.DataFrame(self)
 
     def to_markdown_report(self) -> str:
-        """Title, basis, the table (markdown) and the notes, one block."""
+        """Format the table as a block of Markdown text: title, basis, the figures as a Markdown table, the notes and the provenance line.
+
+        This is the block ``scelo.report`` writes for each table and what
+        ``scelo.save(table, "x.md")`` puts in the file. The figures are a
+        Markdown pipe table when the ``tabulate`` package is installed,
+        otherwise a fixed-width text block.
+
+        Returns
+        -------
+        str
+            The Markdown text.
+        """
         out: List[str] = []
         if self.title:
             out.append(f"### {self.title}")
@@ -143,7 +223,36 @@ def as_table(
     basis: Optional[str] = None,
     stage: str = "hard",
 ) -> Table:
-    """Wrap a DataFrame as a :class:`Table` (copying metadata if it already is one)."""
+    """Turn a DataFrame into a Scelo :class:`Table`, giving it a title, notes and a basis.
+
+    Use it to bring a frame of your own into a report beside Scelo's
+    tables. When ``df`` is already a ``Table`` its title, notes and basis
+    are kept unless given again here.
+
+    Parameters
+    ----------
+    df : DataFrame
+        The figures.
+    title : str, optional
+        One line naming the table.
+    notes : list of str, optional
+        Caveats and explanations to print under the table.
+    basis : str, optional
+        One line stating the basis the figures rest on.
+    stage : str, default "hard"
+        The pipeline label: ``"hard"`` for a result, ``"soft"`` for data
+        still being prepared. A label only.
+
+    Returns
+    -------
+    Table
+        A new table holding ``df``'s data and the attributes given.
+
+    Examples
+    --------
+    >>> sc.as_table(pd.DataFrame({"x": [1, 2]}), title="two rows", basis="toy").basis
+    'toy'
+    """
     t = Table(df)
     if title is not None:
         object.__setattr__(t, "title", title)
@@ -156,5 +265,23 @@ def as_table(
 
 
 def notes(x: Any) -> List[str]:
-    """The notes attached to a Scelo result (empty list for plain objects)."""
+    """Return the notes attached to a Scelo result: the caveats and explanations that print under a table.
+
+    Parameters
+    ----------
+    x : any
+        A :class:`Table` or another Scelo result. Any other object is
+        accepted and simply has no notes.
+
+    Returns
+    -------
+    list of str
+        A copy of the notes, in the order they were added; an empty list
+        when there are none.
+
+    Examples
+    --------
+    >>> sc.notes(sc.as_table(pd.DataFrame({"x": [1]}), notes=["toy data"]))
+    ['toy data']
+    """
     return list(getattr(x, "notes", []) or [])

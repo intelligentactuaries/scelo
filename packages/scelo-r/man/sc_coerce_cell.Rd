@@ -7,15 +7,30 @@
 sc_coerce_cell(x)
 }
 \arguments{
-\item{x}{A character vector.}
+\item{x}{A character vector of raw cells (other vectors are converted
+with \code{as.character()}).}
 }
 \value{
-A list of coerced cells (use \code{\link[=sc_coerce]{sc_coerce()}} for a whole frame).
+A list with one typed cell per element of \code{x}: a number, a
+string or \code{NA}. Use \code{\link[=sc_coerce]{sc_coerce()}} to type a whole data frame.
 }
 \description{
-\code{""} and the small missing-token set become \code{NA}; strictly numeric strings
-become numbers; leading-zero integers ("007") and integers beyond 2^53
-stay strings; everything else is returned as is.
+Types raw text cells the way Scelo IDE types them at import: a missing
+marker becomes \code{NA}, number text becomes a number, anything else is left
+as text. The rule is deliberately strict so that nothing is guessed. Each
+cell is trimmed, then:
+\itemize{
+\item the empty string and the words \code{null}, \code{na}, \code{n/a}, \code{nan}, \code{none}, \code{-}
+(any letter case) become \code{NA};
+\item text that is entirely a number (\code{"42"}, \code{"-3.5"}, \code{"1e3"}) becomes a
+number;
+\item whole numbers with a leading zero (\code{"007"}) and whole numbers beyond
+2^53 stay text, because they are identifiers (policy numbers, ID
+numbers), not quantities;
+\item everything else (\code{"R 1,200"}, \code{"12\%"}, \code{"0x1f"}, dates) is returned as
+the trimmed text. Turning those into numbers and dates is a cleaning
+step (\code{\link[=sc_clean]{sc_clean()}}), not an import step.
+}
 }
 \examples{
 sc_coerce_cell(c(" 42 ", "007", "NA", "1e3", "0x1f"))

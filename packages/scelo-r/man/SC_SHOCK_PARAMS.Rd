@@ -4,13 +4,19 @@
 \alias{SC_SHOCK_PARAMS}
 \title{Shock environments}
 \format{
-A named list of named lists (\code{lam}, \code{mu}, \code{sd}, \code{pLocal},
-\code{pRegional}, \code{pGlobal}, \code{pIdio}).
+A named list (\code{mild}, \code{moderate}, \code{severe}) of named lists:
+\code{lam}, the expected number of shocks a year (the Poisson rate); \code{mu}
+and \code{sd}, the mean and standard deviation of a shock's severity, the
+fraction of the hit capital that is lost (Normal, clipped to 0.01 to
+0.9); \code{pLocal}, \code{pRegional}, \code{pGlobal} and \code{pIdio}, the engine's
+probabilities of a local, regional, global or idiosyncratic shock,
+carried for the swarm's multi-community runs and not used by the
+single-community forecast here.
 }
 \usage{
 SC_SHOCK_PARAMS
 }
 \description{
-Poisson rate, Normal severity and scope probabilities of the three shock
-environments (\code{mild}, \code{moderate}, \code{severe}), as in the engine.
+The three shock environments of the W(M, T, R) forecast, \code{mild},
+\code{moderate} and \code{severe}: how often shocks arrive and how hard they hit.
 }

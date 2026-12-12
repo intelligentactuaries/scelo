@@ -7,16 +7,22 @@
 sc_mulberry32(seed)
 }
 \arguments{
-\item{seed}{An integer seed (reduced modulo 2^32 like JavaScript's \verb{>>> 0}).}
+\item{seed}{Any integer; only its lowest 32 bits are used (it is reduced
+modulo 2^32 like JavaScript's \verb{>>> 0}).}
 }
 \value{
-A function \code{rand(n = 1)} returning \code{n} draws and advancing the state.
+A function \code{rand(n = 1)}: each call returns the next \code{n} numbers
+of the stream, uniform on \verb{[0, 1)}, and advances the state.
 }
 \description{
-The same seed gives the same stream as Scelo IDE and the swarm engine
-(\code{apps/swarm/src/shared/wmtr.ts}), bit for bit. The closure returns \code{n}
-uniforms in \verb{[0, 1)} per call; the Monte Carlo consumes them one at a
-time in the engine's order.
+Makes the random number generator the forecast uses (Mulberry32), so a
+seed gives the same numbers here as in Scelo IDE and the swarm.
+}
+\details{
+Mulberry32 is a small, fast generator with a 32-bit state. The same seed
+gives the same stream as Scelo IDE and the swarm engine
+(\code{apps/swarm/src/shared/wmtr.ts}), bit for bit. It is exported so a
+simulation of your own can share the forecast's stream.
 }
 \examples{
 r <- sc_mulberry32(42)

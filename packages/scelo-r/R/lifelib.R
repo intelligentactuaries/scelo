@@ -14,8 +14,10 @@
 
 #' The lifelib and modelx versions Scelo targets
 #'
-#' The pair Scelo IDE bundles and verifies; [sc_lifelib_run()] warns when a
-#' different lifelib is installed.
+#' `SC_LIFELIB_VERSION` is the lifelib version Scelo is checked against and
+#' Scelo IDE bundles; `SC_MODELX_VERSION` is the modelx version that goes
+#' with it (modelx is the Python package lifelib's models are written on).
+#' [sc_lifelib_run()] warns when a different lifelib is installed.
 #' @format A string.
 #' @export
 SC_LIFELIB_VERSION <- "0.14.0"
@@ -82,9 +84,17 @@ SC_MODELX_VERSION <- "0.32.0"
 
 #' The lifelib libraries Scelo targets
 #'
-#' One row per library with its status (active / legacy / draft), headline
-#' models and a one-line note.
-#' @return A data frame with `library`, `status`, `models`, `note`.
+#' Lists the lifelib libraries Scelo works with, their status and their main
+#' models. lifelib is an open-source collection of actuarial projection
+#' models written in Python on the modelx package. [sc_lifelib_run()] runs
+#' one of them.
+#' @return A data frame, one row per library, with the columns
+#'   * `library`: the name to pass to [sc_lifelib_run()];
+#'   * `status`: `active` (maintained by lifelib), `legacy` (deprecated by
+#'     lifelib, kept for older work) or `draft` (not yet final in lifelib
+#'     0.14.0);
+#'   * `models`: the main models in the library;
+#'   * `note`: one line on what the library does.
 #' @examples
 #' sc_lifelib_models()[, c("library", "status")]
 #' @export
@@ -92,10 +102,13 @@ sc_lifelib_models <- function() .SC_LIFELIB_LIBRARIES
 
 #' Provenance string of a lifelib model
 #'
-#' "lifelib 0.14.0 · basiclife / BasicTerm_ME", the string the IDE prints on
-#' its result cards ("(legacy)" appended for the deprecated libraries).
-#' @param library A lifelib library name.
-#' @param model A model in it.
+#' Builds the label that says which lifelib version, library and model
+#' produced a result: for example "lifelib 0.14.0 · basiclife / BasicTerm_ME",
+#' the line Scelo IDE prints on its result cards, with "(legacy)" added for a
+#' library lifelib has deprecated.
+#' @param library A lifelib library name, as listed by
+#'   [sc_lifelib_models()]. It is not checked.
+#' @param model The name of a model in that library.
 #' @return A string.
 #' @examples
 #' sc_lifelib_provenance("basiclife", "BasicTerm_ME")
@@ -107,10 +120,12 @@ sc_lifelib_provenance <- function(library, model) {
 
 #' Where lifelib libraries are copied
 #'
-#' `$SCELO_LIFELIB_HOME` (the IDE sets it), else `~/.cache/scelo/lifelib`
-#' (`%LOCALAPPDATA%/scelo/lifelib` on Windows), with the lifelib version as
-#' the last path element.
-#' @return A path (not necessarily existing).
+#' Returns the folder where Scelo keeps its copies of the lifelib libraries.
+#' It is `$SCELO_LIFELIB_HOME` when that is set (Scelo IDE sets it),
+#' otherwise `~/.cache/scelo/lifelib` (`%LOCALAPPDATA%/scelo/lifelib` on
+#' Windows), with the lifelib version as the last folder. The folder is only
+#' created when [sc_lifelib_run()] first copies a library into it.
+#' @return A path, which may not exist yet.
 #' @examples
 #' sc_lifelib_home()
 #' @export
@@ -125,15 +140,40 @@ sc_lifelib_home <- function() {
 
 #' Map a policy file onto lifelib's model-point columns
 #'
-#' `policy_id`, `age_at_entry`, `sex`, `sum_assured`, `policy_term`,
-#' `duration_mth`, `premium_pp`, `policy_count` (plus `account_value` and
-#' `product` when present), found by exact lower-case alias. Sex becomes
-#' M / F; duration defaults to 0 and policy_count to 1; rows missing age /
-#' sum assured / term (or with non-positive values) are dropped; duplicate
-#' ids get a `#k` suffix.
+#' Renames and tidies a policy file into the model-point columns lifelib
+#' expects.
 #'
-#' @param df A policy file.
-#' @return A data frame with `policy_id` first.
+#' The columns are recognised by name (capitals ignored) and renamed; other
+#' columns are dropped:
+#'
+#' * `policy_id`, from `policy_id`, `policyid`, `policy`, `id`,
+#'   `model_point_id`, `mp_id` or `point_id`. Without one, ids `MP00001`,
+#'   `MP00002` and so on are made; a repeated id gets `#1`, `#2` added;
+#' * `age_at_entry` (needed), from `age_at_entry`, `ageatentry`, `issue_age`,
+#'   `issueage` or `age`;
+#' * `sex`, from `sex` or `gender`: `F` for f, female, w, woman or 2, and `M`
+#'   for anything else, or when there is no such column;
+#' * `sum_assured` (needed), from `sum_assured`, `sumassured`, `sa`,
+#'   `face_amount`, `face`, `benefit` or `sum_insured`;
+#' * `policy_term` in years (needed), from `policy_term`, `policyterm`,
+#'   `term`, `term_years` or `policy_term_years`;
+#' * `duration_mth`, the months already in force, from `duration_mth`,
+#'   `durationmth`, `duration_months`, `duration`, `dur_mth` or
+#'   `elapsed_mth`; 0 without one;
+#' * `premium_pp`, the premium per policy, from `premium_pp`, `premiumpp`,
+#'   `premium`, `monthly_premium`, `prem`, `annual_premium` or
+#'   `premium_pp_pa`; kept as given, and left out when the file has none;
+#' * `policy_count`, from `policy_count`, `policycount`, `count`, `lives` or
+#'   `weight`; 1 without one;
+#' * `account_value` and `product`, kept when the file has them.
+#'
+#' A row with a missing or non-positive age, sum assured or term is dropped.
+#'
+#' @param df A policy file or a model-point file, one row per policy or
+#'   group.
+#' @return A data frame of the tidied model points, `policy_id` first, with
+#'   whole-number `age_at_entry` and `policy_term`. An error if the file has
+#'   no age at entry, sum assured or policy term column.
 #' @examples
 #' head(sc_normalise_model_points(sc_sample("lifelib-mp")))
 #' @export
@@ -221,30 +261,46 @@ sc_normalise_model_points <- function(df) {
 
 #' Run a lifelib model on a model-point file
 #'
-#' Reads `library/model` with modelx (copying the library into
-#' [sc_lifelib_home()] the first time), sets the model-point table and
-#' returns the aggregate cash flows (`result_cf()`), with the per-policy
-#' present values (`result_pv()`, ids in the first column) in the `pv`
-#' attribute, run metadata in
-#' `meta` and the live modelx model in `model`. Works for the
-#' model-point-driven models (basiclife BasicTerm_*, savings CashValue_*);
-#' for other libraries it returns whatever `space.result_cf()` /
-#' `result_pv()` give, or stops with a pointer to the model's own API.
+#' Runs a lifelib model on your model points and returns the cash flows it
+#' projects. The first time a library is used it is copied into
+#' [sc_lifelib_home()]. The model is then read with modelx, its model-point
+#' table is replaced by yours, and its results are collected.
 #'
-#' lifelib has no R implementation: this needs the `reticulate` package
-#' and a Python with lifelib and modelx (`pip install "scelo[life]"`).
-#' Without them the function stops and says so; [sc_basicterm()] is the
-#' base-R projection that needs no Python.
+#' lifelib is a Python library with no R version: this needs the `reticulate`
+#' package and a Python with lifelib and modelx
+#' (`pip install "scelo[life]"` installs the versions Scelo is checked
+#' against, lifelib 0.14.0 and modelx 0.32.0). Set `SCELO_LIFELIB_PYTHON` to
+#' the Python to use when reticulate does not find it. Without them the call
+#' stops and says so. [sc_basicterm()] is Scelo's own version of the
+#' BasicTerm_ME projection, in base R, and needs no Python.
 #'
-#' @param library A lifelib library (see [sc_lifelib_models()]).
-#' @param model A model in it.
-#' @param model_points A policy / model-point file (mapped with
-#'   [sc_normalise_model_points()]); `NULL` runs the model's own table.
-#' @param space The modelx space holding `result_cf()` / `result_pv()`.
-#' @param premium_from_file Use the file's `premium_pp` (when present)
-#'   instead of lifelib's premium table.
-#' @return A `scelo_table` of cash flows by `t`, with attributes `pv`
-#'   (data frame), `meta` (list) and `model` (the modelx model).
+#' It works for the models driven by a model-point table (basiclife
+#' `BasicTerm_*`, savings `CashValue_*`). For another library it returns what
+#' the model's `result_cf()` and `result_pv()` give, or stops and points you
+#' to the model's own interface.
+#'
+#' @param library The lifelib library: one of the names in
+#'   `sc_lifelib_models()$library`.
+#' @param model The model in that library ([sc_lifelib_models()] lists the
+#'   main ones).
+#' @param model_points Your policy or model-point file, tidied with
+#'   [sc_normalise_model_points()] (which lists the column names it
+#'   recognises). Left `NULL`: the model runs on its own sample table.
+#' @param space The part of the model (a modelx "space") that holds
+#'   `result_cf()` and `result_pv()`. `"Projection"` is the right one for the
+#'   basiclife and savings models.
+#' @param premium_from_file `TRUE`: use the premiums in your file's
+#'   `premium_pp` column when it has one. `FALSE` (or a file with no premium
+#'   column): let lifelib work the premiums out from its own premium table.
+#' @return A `scelo_table`: the cash flows of the whole book by projection
+#'   step `t` (months for the monthly models), in the model's own columns;
+#'   for BasicTerm_ME these are `Premiums`, `Claims`, `Expenses`,
+#'   `Commissions` and `Net Cashflow`.
+#'
+#'   Its attributes hold `pv` (a data frame of present values, one row per
+#'   model point, ids in the first column), `meta` (a list: library, model,
+#'   the lifelib and modelx versions, where the premiums came from, the
+#'   number of model points) and `model` (the live modelx model).
 #' @examples
 #' \dontrun{
 #' cf <- sc_lifelib_run("basiclife", "BasicTerm_ME", sc_sample("lifelib-mp"))

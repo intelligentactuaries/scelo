@@ -10,6 +10,17 @@ A named list of character vectors.
 SC_COLUMN_ALIASES
 }
 \description{
-The alias lists behind column inference, one entry per role ("age",
-"origin", "development", "value", "premium", ...), canonical name first.
+The column names Scelo recognises for each role when a function is left
+to find its columns by itself: one entry per role, each a vector of the
+spellings accepted, preferred name first. Names are compared without
+regard to letter case, spaces or punctuation, so \code{"Accident Year"}
+matches \code{accident_year}. The roles: \code{age}, \code{qx} (mortality rate), \code{mx}
+(central death rate), \code{lx} (survivors), \code{deaths}, \code{exposure}, \code{expected},
+\code{actual}, \code{origin}, \code{development}, \code{payment} (calendar year), \code{value}
+(claim amount), \code{premium}, \code{count}, \code{tenor}, \code{rate}, \code{sex},
+\code{policy_term}, \code{sum_assured}, \code{year}, \code{date}, \code{duration}, \code{event},
+\code{group}. \code{\link[=sc_infer]{sc_infer()}} says what each one means.
+}
+\examples{
+SC_COLUMN_ALIASES$origin
 }

@@ -179,7 +179,12 @@ test_that("model points match the golden grouping", {
     if (is.numeric(G[[c]])) expect_close(mp[[c]], G[[c]], 1e-9, label = c) else expect_equal(as.character(mp[[c]]), as.character(G[[c]]))
   }
   expect_equal(sum(mp$policy_count), 100)
-  expect_lt(abs(sum(mp$sum_assured) - sum(sc_sample("lifelib-mp")$sum_assured)), 1e-6)
+  expect_lt(abs(sum(mp$policy_count * mp$sum_assured) - sum(sc_sample("lifelib-mp")$sum_assured)), 1e-6)
+  # grouped model points project to the same claims as the policies they stand for (sum_assured is per policy)
+  pol <- data.frame(age_at_entry = rep(40, 10), policy_term = rep(20, 10), sum_assured = rep(1e5, 10), premium_pp = rep(20, 10))
+  one <- sc_basicterm(pol); grouped <- sc_basicterm(sc_model_points(pol))
+  expect_lt(abs(sum(one$claims) - sum(grouped$claims)), 1e-6)
+  expect_lt(abs(sum(one$premiums) - sum(grouped$premiums)), 1e-6)
   expect_equal(attr(mp, "title"), "Model points · 100 policies → 66 groups")
   odd <- sc_model_points(data.frame(age = c(30, 31, 44, 45, 52), sex = c("m", "Female", NA, "", "F"), term = c(10, 10, NA, 20, NA), sum_assured = c(100, 200, 300, 400, 500)))
   expect_equal(odd$sex, c("F", "M", "?", "?", "F"))

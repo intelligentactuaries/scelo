@@ -13,17 +13,25 @@ sc_tvar(x, p = 0.995)
 sc_es(x, p = 0.995)
 }
 \arguments{
-\item{x}{Losses.}
+\item{x}{The losses: simulated totals, a history, or any sample (larger =
+worse).}
 
-\item{p}{Probability level (0.995 by default).}
+\item{p}{Probability level between 0 and 1 (may be a vector). The default
+0.995 is the 1-in-200-year level Solvency II uses.}
 }
 \value{
-A number (a vector when \code{p} is one).
+A number: the VaR or TVaR at level \code{p} (a vector, one per level,
+when \code{p} is one).
 }
 \description{
-\code{sc_var()} is the p-quantile (type 7) of the sample; \code{sc_tvar()} (alias
-\code{sc_es()}, expected shortfall) the mean of the sample at or above that
-quantile. Missing values are dropped.
+\code{sc_var()} computes the value at risk (VaR) of a sample of losses: the
+loss that is exceeded only with probability 1 − p. It is the p-quantile of
+the sample, with linear interpolation between order statistics (quantile
+type 7, the R default). \code{sc_tvar()} computes the tail value at risk (TVaR,
+also called expected shortfall): the average loss in the worst 1 − p of
+cases, the mean of the sample values at or above the VaR, so it is never
+below the VaR and, unlike the VaR, it looks at how bad the tail is.
+\code{sc_es()} is another name for \code{sc_tvar()}. Missing values are dropped.
 }
 \examples{
 x <- sc_simulate_losses("poisson", "lognormal", lam = 5, mu = 8, sigma = 1, n_sims = 2000)

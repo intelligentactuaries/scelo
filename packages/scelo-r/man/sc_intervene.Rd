@@ -16,29 +16,42 @@ sc_intervene(
 )
 }
 \arguments{
-\item{run_id}{The run id.}
+\item{run_id}{The run to change (\code{cr$run_id}).}
 
-\item{param}{One of \link{SC_INTERVENTION_PARAMS}.}
+\item{param}{The forecast parameter to move, one of
+\link{SC_INTERVENTION_PARAMS}: \code{alphaM}, \code{alphaT}, \code{alphaR} (how much
+material, temporal and relational capital count), \code{wF}, \code{wRel}, \code{wS}
+(the weights inside relational capital), \code{pProduction}, \code{pFamily},
+\code{pReligion}, \code{pSpatial}, \code{pLeisure} (shares of time), \code{initFamily},
+\code{initReligion} (starting levels), or \code{shock} (the shock environment).}
 
-\item{direction}{\code{"increase"} or \code{"decrease"}.}
+\item{direction}{\code{"increase"} (the default) or \code{"decrease"}: which way to
+move it.}
 
-\item{magnitude}{\code{"small"} or \code{"large"}.}
+\item{magnitude}{\code{"small"} (the default, a move of 0.07) or \code{"large"}
+(0.20). For \code{shock} the environment moves one step (mild, moderate,
+severe).}
 
-\item{rationale}{Free text recorded with the intervention.}
+\item{rationale}{Why, in your words. Kept with the run.}
 
-\item{recouncil}{Reconvene the council on the new forecast.}
+\item{recouncil}{\code{TRUE} reconvenes the council on the changed forecast.
+\code{FALSE} only re-runs the forecast.}
 
-\item{subset}{Agents for the reconvened council.}
+\item{subset}{How many agents to reconvene. \code{NULL}: as many as the
+original run.}
 
-\item{wait}{Poll until the new run completes.}
+\item{wait}{\code{TRUE} waits for the new run. \code{FALSE} returns its id at once.}
 }
 \value{
-A \code{scelo_council} (or the new run id when \code{wait = FALSE}); the
-WMTR payload when \code{recouncil = FALSE}.
+A \code{scelo_council} for the new run; the new forecast as a list
+when \code{recouncil = FALSE}; the new run id when \code{wait = FALSE}.
 }
 \description{
-Apply a WMTR intervention to a run: re-run the forecast and (by default)
-reconvene the council on it.
+Changes one assumption of a council run's forecast, re-runs the forecast
+and asks the council again. This is how to test a change the council
+proposed (\code{cr$interventions}) or one of your own: the W(M, T, R) forecast
+behind the run is recomputed with the parameter moved, and the council
+reconvenes on it.
 }
 \examples{
 \dontrun{

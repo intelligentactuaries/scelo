@@ -9,18 +9,28 @@ sc_tab(df, col, by = NULL, pct = FALSE)
 \arguments{
 \item{df}{A data frame.}
 
-\item{col}{Column.}
+\item{col}{The column to tabulate (the rows of the table).}
 
-\item{by}{Optional second column.}
+\item{by}{A second column to cross it with (the columns of the table).
+\code{NULL} (the default) gives a one-way table of \code{col} alone.}
 
-\item{pct}{Row percentages for the two-way table.}
+\item{pct}{For a two-way table: \code{FALSE} (the default) gives counts with
+a \code{Sum} row and column of totals; \code{TRUE} gives row percentages (each
+row adds to 100) without totals. A one-way table always shows both the
+count and the percentage.}
 }
 \value{
-A data frame (one-way) or a table (two-way, with margins).
+One-way: a data frame with the values of \code{col}, most frequent
+first (missing cells counted as a value of their own), \code{count} and
+\code{pct} (percentage of all rows, 0 to 100). Two-way: a \code{table} with one
+row per value of \code{col} and one column per value of \code{by} (rows with a
+missing value in either column are left out).
 }
 \description{
-One- or two-way frequency table (Stata's tab)
+Counts the rows for each value of a column, or for each combination of
+two columns.
 }
 \examples{
 sc_tab(sc_sample("claims"), "line")
+sc_tab(sc_sample("claims"), "line", "sex")
 }

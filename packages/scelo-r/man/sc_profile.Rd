@@ -7,18 +7,44 @@
 sc_profile(df, columns = NULL)
 }
 \arguments{
-\item{df}{A data frame.}
+\item{df}{A data frame, one column per variable.}
 
-\item{columns}{Columns to profile (all by default).}
+\item{columns}{Names of the columns to summarise. \code{NULL} (the default)
+takes every column.}
 }
 \value{
-A \code{scelo_table}, one row per column.
+A \code{scelo_table}, one row per column:
+\itemize{
+\item \code{column}: the column name.
+\item \code{type}: \code{number}, \code{date}, \code{string} or \code{bool} (see
+\code{\link[=sc_column_type]{sc_column_type()}}).
+\item \code{count}: number of rows.
+\item \code{missing}, \code{missing_pct}: missing cells (\code{NA} or empty string) as a
+count and as a share between 0 and 1.
+\item \code{unique}: distinct non-missing values.
+\item \code{mixed}: cells that are not numbers in a number-typed column
+(\code{"6+"}); every numeric figure leaves them out.
+\item \code{min}, \code{q1}, \code{median}, \code{mean}, \code{q3}, \code{max}: the distribution of a
+numeric column.
+\item \code{lo_fence}, \code{hi_fence}, \code{outliers}: the Tukey fences (q1 - 1.5 IQR
+and q3 + 1.5 IQR, IQR being the interquartile range q3 - q1) and the
+number of values outside them.
+\item \code{top_values}: the most common values with their counts, up to 8
+(text and logical columns).
+\item \code{date_min}, \code{date_max}: first and last date (date columns).
+}
+
+Figures that do not apply to a column are \code{NA}. The notes give the
+total of missing cells and name any column with \code{mixed} cells.
 }
 \description{
-Type, count, missing, unique, min / q1 / median / mean / q3 / max, Tukey
-fences, outlier count, top values, date range: the numbers the IDE's
-column headers show. \code{mixed} counts non-numeric cells in a number-typed
-column ("6+"), which every numeric stat excludes.
+Summarises every column of a data frame in one row: its type, how much
+is missing, how many distinct values, and its distribution. The first
+thing to run on a new extract. It gives the same figures Scelo IDE shows
+above each column: for numbers the five-number summary (min, lower
+quartile, median, upper quartile, max), the mean, the Tukey outlier
+fences and how many values lie outside them; for text and logical columns
+the most common values; for dates the range.
 }
 \examples{
 sc_profile(sc_sample("claims"))

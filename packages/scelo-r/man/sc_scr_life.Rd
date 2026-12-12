@@ -7,27 +7,52 @@
 sc_scr_life(mp, assumptions = NULL, shocks = NULL, corr = NULL)
 }
 \arguments{
-\item{mp}{A model-point file.}
+\item{mp}{The model-point file, as \code{\link[=sc_basicterm]{sc_basicterm()}} reads it.}
 
-\item{assumptions}{A list as from \code{\link[=sc_basicterm_assumptions]{sc_basicterm_assumptions()}}.}
+\item{assumptions}{The basis before stress: a list as from
+\code{\link[=sc_basicterm_assumptions]{sc_basicterm_assumptions()}}. Left \code{NULL}: the illustrative defaults.}
 
-\item{shocks}{Named overrides of \link{SC_SII_LIFE_SHOCKS}.}
+\item{shocks}{Stresses to use in place of the standard ones, as a named
+vector with any of \code{mortality}, \code{longevity}, \code{lapse_up}, \code{lapse_down},
+\code{lapse_mass}, \code{expense}, \code{expense_inflation}, \code{cat}. A name left out
+keeps its standard value.}
 
-\item{corr}{Correlation matrix (default \link{SC_SII_LIFE_CORR}).}
+\item{corr}{The correlation matrix between the sub-risks, with their
+names on rows and columns. Left \code{NULL}: the Solvency II life matrix
+(\link{SC_SII_LIFE_CORR}).}
 }
 \value{
-A \code{scelo_table} (the \code{\link[=sc_aggregate_scr]{sc_aggregate_scr()}} table) with attributes
-\code{scr}, \code{bel}, \code{charges}, \code{lapse}, \code{shocks}.
+A \code{scelo_table} with one row per sub-risk (\code{mortality},
+\code{longevity}, \code{disability}, \code{lapse}, \code{expense}, \code{revision}, \code{cat}), then
+the rows \code{sum} (the charges added up), \code{SCR} and \code{diversification}
+(SCR - sum). Columns: \code{module} (the row's name), \code{charge} (the capital
+charge), \code{marginal} (the sub-risk's contribution to the SCR after
+diversification) and \code{share} (that contribution as a share of the SCR).
+
+Its attributes hold \code{scr}, \code{bel} (before stress), \code{charges}, \code{lapse}
+(the three lapse results, \code{up}, \code{down} and \code{mass}) and \code{shocks} (the
+stresses used).
 }
 \description{
-Each sub-risk re-runs the projection under its standard-formula shock
-(mortality +15 \%, longevity -20 \%, lapse up / down 50 \% and a 40 \% mass
-lapse (the worst of the three counts), expenses +10 \% with 1 \% inflation,
-CAT +0.15 \% mortality in year 1) and takes the increase in the
-best-estimate liability (PV outflows - PV premiums), floored at zero; the
-charges are aggregated with the standard-formula life correlation matrix.
-Disability and revision are not modelled for term business and enter as
-zero.
+Computes the Solvency II standard-formula solvency capital requirement
+(SCR) for the life underwriting risk of a term-life book. The SCR is the
+capital needed to withstand a loss expected once in 200 years. For each
+sub-risk the BasicTerm projection (\code{\link[=sc_basicterm]{sc_basicterm()}}) is run again under
+the prescribed stress, and the capital charge is the rise in the
+best-estimate liability (BEL: the present value of claims and expenses
+less that of premiums), never less than zero. The charges are then
+combined with the standard-formula correlation matrix,
+\verb{SCR = sqrt(v' rho v)}, which comes to less than their sum: the difference
+is the diversification benefit.
+}
+\details{
+The stresses (\link{SC_SII_LIFE_SHOCKS}): mortality rates +15 \%; longevity,
+mortality rates -20 \%; lapse, the worst of lapse rates +50 \%, lapse rates
+-50 \% and 40 \% of policies lapsing at once; expenses +10 \% with 1 \% a year
+more inflation; catastrophe, 0.0015 added to mortality rates in the first
+year. Disability and revision risk do not arise on term assurance and
+are 0. The projection basis is illustrative: replace the assumptions
+before relying on the figure.
 }
 \examples{
 s <- sc_scr_life(sc_sample("lifelib-mp"))

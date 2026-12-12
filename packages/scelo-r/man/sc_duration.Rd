@@ -10,20 +10,28 @@ sc_duration(cashflows, rate, times = NULL, modified = FALSE)
 sc_convexity(cashflows, rate, times = NULL)
 }
 \arguments{
-\item{cashflows}{Cash flows.}
+\item{cashflows}{The cash flows, in time order.}
 
-\item{rate}{Effective annual rate.}
+\item{rate}{Effective annual rate as a decimal.}
 
-\item{times}{Payment times (default 1, 2, ...).}
+\item{times}{Payment time of each cash flow in years (default 1, 2, 3, ...).}
 
-\item{modified}{Modified duration (Macaulay / (1 + rate)).}
+\item{modified}{\code{FALSE} (the default) returns the Macaulay duration;
+\code{TRUE} the modified duration.}
 }
 \value{
-A number.
+A number: the duration in years, or the convexity in years
+squared.
 }
 \description{
-Macaulay (or \code{modified}) duration and convexity Σ t(t+1)·CF·v^(t+2) / P
-of a cash-flow stream at a flat annual rate.
+\code{sc_duration()} computes the duration of a stream of cash flows at a flat
+rate: the average time to payment, weighted by present value. Macaulay
+duration = Σ t·CF_t·v^t / Σ CF_t·v^t, in years; modified duration =
+Macaulay / (1 + rate), the proportionate fall in present value for a small
+rise in the rate. \code{sc_convexity()} computes the convexity,
+Σ t(t+1)·CF_t·v^(t+2) / P where P is the present value: how fast the
+duration changes as the rate moves. With modified duration D, a rate
+change Δ moves P by about −D·Δ + ½·convexity·Δ².
 }
 \examples{
 sc_duration(c(rep(5, 9), 105), 0.05)

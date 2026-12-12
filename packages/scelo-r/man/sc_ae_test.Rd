@@ -7,12 +7,25 @@
 sc_ae_test(actual, expected)
 }
 \arguments{
-\item{actual, expected}{Counts.}
+\item{actual}{The observed count (A).}
+
+\item{expected}{The expected count on the basis (E); must be positive.}
 }
 \value{
-A named list: ae, z, p_value, lower95, upper95.
+A named list: \code{ae} (the ratio A/E), \code{z} (the test statistic),
+\code{p_value} (two-sided), \code{lower95} and \code{upper95} (the 95 \% interval for
+A/E).
 }
 \description{
-Poisson z-test z = (A - E) / sqrt(E) with its two-sided p-value and a 95 \%
-interval for A/E.
+Tests whether an actual-to-expected ratio (A/E: the number of deaths or
+claims observed, divided by the number the basis expected) differs from 1
+by more than chance would explain. The actual count is treated as
+Poisson with mean \code{expected}, giving the statistic
+z = (A - E) / sqrt(E) and a two-sided p-value from the normal
+distribution; a small p-value (below 0.05, say) says the experience
+really differs from the basis. Also gives an approximate 95 \% interval
+for A/E, (A -/+ 1.96 * sqrt(A)) / E.
+}
+\examples{
+sc_ae_test(actual = 120, expected = 100)
 }

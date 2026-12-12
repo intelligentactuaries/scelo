@@ -15,25 +15,54 @@ sc_experience(
 )
 }
 \arguments{
-\item{data}{A data frame or a file path.}
+\item{data}{The experience, as a data frame or as a file to load
+(anything \code{\link[=sc_load]{sc_load()}} reads): one row per age, or per finer cell, with
+an age, the deaths observed and the exposure (lives or life-years at
+risk).}
 
-\item{expected}{The expected basis (see \code{\link[=sc_ae]{sc_ae()}}); the illustrative Makeham when \code{NULL}.}
+\item{expected}{The mortality basis to compare against, in any form
+\code{\link[=sc_ae]{sc_ae()}} takes: a data frame with age and qx columns (qx is the
+probability of dying within the year), a numeric vector of qx named by
+age, a list of Gompertz-Makeham parameters, \code{"makeham"} / \code{"gompertz"},
+or a \code{scelo_qx} (see \code{\link[=sc_qx]{sc_qx()}}). \code{NULL}: Scelo's ILLUSTRATIVE
+Gompertz-Makeham basis, which is not a published table.}
 
-\item{h}{Whittaker-Henderson smoothing parameter.}
+\item{h}{Smoothing strength of the graduation: larger gives a smoother
+curve, smaller keeps it closer to the crude rates.}
 
-\item{band}{Age-band width.}
+\item{band}{Width of the age bands of the A/E table, in years; 1 gives
+single ages.}
 
-\item{age, deaths, exposure}{Column names, inferred when \code{NULL}.}
+\item{age, deaths, exposure}{The column names, when they cannot be found by
+name. \code{NULL}: \code{age} is looked up as \code{age}, \code{age_at_entry},
+\code{attained_age}, \code{x}, ...; \code{deaths} as \code{deaths}, \code{d}, \code{dx},
+\code{actual_deaths}, \code{died}, ...; \code{exposure} as \code{exposure},
+\code{exposed_to_risk}, \code{etr}, \code{person_years}, ...}
 }
 \value{
-A \code{scelo_table} (the A/E table) with attributes \code{graduated} and \code{life_table}.
+A \code{scelo_table}, the A/E table from \code{\link[=sc_ae]{sc_ae()}}: one row per age
+band and a total row. The attribute \code{graduated} holds the graduation
+(crude and graduated rate by age) and \code{life_table} the life table on
+the graduated rates; a note gives the expectation of life at the first
+age.
 }
 \description{
-A/E by age band against a basis, Whittaker-Henderson graduated crude
-rates, and the resulting life table. \code{data} needs age + deaths + exposure
-columns (inferred, or pass \verb{age = }, \verb{deaths = }, \verb{exposure = }). Returns
-the A/E table with the graduated qx in \code{attr(, "graduated")} and the life
-table in \code{attr(, "life_table")}.
+Runs a whole mortality experience study in one call: compares actual
+deaths with expected, smooths the observed rates and builds a life table
+from them.
+}
+\details{
+Three steps, each one of the life functions:
+\enumerate{
+\item \code{\link[=sc_ae]{sc_ae()}}: actual deaths against the deaths a mortality basis
+predicts, by age band. A/E (actual over expected) above 1 means more
+deaths than the basis predicts.
+\item \code{\link[=sc_graduate]{sc_graduate()}}: the crude rates (deaths / exposure at each age) are
+smoothed into a graduated curve by the Whittaker-Henderson (WH)
+method.
+\item \code{\link[=sc_life_table]{sc_life_table()}}: a life table (survivors, deaths, expectation of
+life) is built on the graduated rates.
+}
 }
 \examples{
 x <- data.frame(age = rep(40:79, each = 2), deaths = rep(c(1, 2), 40), exposure = 500)

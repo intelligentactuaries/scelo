@@ -7,13 +7,15 @@
 sc_council_run(run_id)
 }
 \arguments{
-\item{run_id}{The run id returned by \code{\link[=sc_council]{sc_council()}}.}
+\item{run_id}{The id \code{\link[=sc_council]{sc_council()}} returned, or \code{cr$run_id}.}
 }
 \value{
-A \code{scelo_council}.
+A \code{scelo_council} (see \code{\link[=sc_council]{sc_council()}}): the run as the swarm
+holds it now. A run that has not finished has an empty summary.
 }
 \description{
-Fetch a (completed) council run by id.
+Fetches the result of a council run by its id, for example one started
+with \code{sc_council(..., wait = FALSE)}.
 }
 \examples{
 \dontrun{

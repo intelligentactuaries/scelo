@@ -2,26 +2,29 @@
 % Please edit documentation in R/clean.R
 \name{sc_parse_number}
 \alias{sc_parse_number}
-\title{Flexible number parse}
+\title{Read cells as numbers, however they were typed}
 \usage{
 sc_parse_number(x)
 }
 \arguments{
-\item{x}{A vector (numbers pass through; logicals give \code{NA}).}
+\item{x}{A vector of cells. Text (character or factor) is parsed as above.
+Numbers pass through. Logical values and dates give \code{NA}.}
 }
 \value{
-A numeric vector.
+A numeric vector of the same length, \code{NA} where the cell is not a
+number.
 }
 \description{
-\code{"R 1,234.50"}, \code{"(1,200)"} (accounting negative), \code{"85\%"} (value kept
-as displayed), \code{"1 200 ZAR"}, \code{"$-3"}, a Unicode minus: the cell as a
-number, \code{NA} when it is not one.
-}
-\details{
-Order: Unicode dashes become ASCII; accounting parentheses negate; a
-trailing \% is stripped; currency symbols, a trailing 3-4-letter code and
-a leading 1-3-letter code ("R 1,234.50") are removed; thousand separators
-(comma, underscore, space, NBSP) are removed; then a strict float.
+Reads each cell as a number: \code{"R 1,234.50"}, \code{"(1,200)"}, \code{"85\%"}, \code{"1 200 ZAR"}. The text is read in this order: a typographic minus or dash becomes a
+plain minus; brackets around the whole value make it negative (the
+accounting style); a percent sign at the end is dropped and the figure kept
+as shown (\code{"85\%"} gives 85, not 0.85); currency symbols, a currency code of
+3 or 4 letters at the end and a code of 1 to 3 letters at the start (\code{R},
+\code{ZAR}) are removed; commas, underscores and spaces (ordinary or
+non-breaking) are removed as thousands separators; what is left must be a
+plain number. A comma is always a thousands separator, never a decimal
+point: \code{"1,5"} gives 15. This is the rule behind \code{\link[=sc_parse_numbers]{sc_parse_numbers()}} and
+the \code{"parse-numeric"} step of \code{\link[=sc_clean]{sc_clean()}}.
 }
 \examples{
 sc_parse_number(c("R 1,234.50", "(1,200)", "85\%", "1 200 ZAR", "abc"))

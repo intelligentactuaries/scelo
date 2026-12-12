@@ -13,16 +13,40 @@ sc_clear_audit()
 sc_enable_audit(on = TRUE)
 }
 \arguments{
-\item{last}{Keep only the last \code{n} entries.}
+\item{last}{Return only the most recent \code{last} entries. \code{NULL} (the
+default) returns all.}
 
-\item{on}{\code{TRUE} to record (the default), \code{FALSE} to switch recording off.}
+\item{on}{\code{TRUE} (the default) records every tool call. \code{FALSE} stops
+recording, which saves the time spent hashing inputs and outputs when
+a tool is called many times in a loop; entries already recorded are
+kept.}
 }
 \value{
-A data frame with \code{at}, \code{fn}, \code{args}, \verb{in}, \code{in_shape}, \code{out},
-\code{out_shape}, \code{ms}, \code{scelo}, \code{note}.
+\code{sc_audit()} a data frame with one row per call, oldest first:
+\itemize{
+\item \code{at}: when it ran (UTC).
+\item \code{fn}: the function called.
+\item \code{args}: its arguments as text (data frames shown as class and
+shape).
+\item \verb{in}, \code{in_shape}: the first 16 characters of the content hash of its
+data-frame input, and that input's shape (rows x columns).
+\item \code{out}, \code{out_shape}: the same for its result.
+\item \code{ms}: how long it took, in milliseconds.
+\item \code{scelo}: the package version.
+\item \code{note}: a remark, when one was recorded.
+}
+
+\code{sc_clear_audit()} returns \code{NULL} and \code{sc_enable_audit()} returns \code{on},
+both invisibly.
 }
 \description{
-Everything the tools layer did this session, most recent last.
+\code{sc_audit()} shows the audit trail: every Scelo tool called in this
+session, in order, with what went in and what came out. Each tool call
+adds one row, so the trail is the record of how a result was produced;
+\code{\link[=sc_hard]{sc_hard()}} copies the latest rows onto the table it stamps and
+\code{\link[=sc_report]{sc_report()}} prints them. \code{sc_clear_audit()} empties the trail, so that
+the next result's trail starts from there (use it at the start of a new
+piece of work). \code{sc_enable_audit()} switches recording on or off.
 }
 \examples{
 sc_clear_audit(); sc_life_table(); sc_audit()

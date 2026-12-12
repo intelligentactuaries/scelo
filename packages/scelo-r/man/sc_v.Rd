@@ -7,15 +7,16 @@
 sc_v(i, t = 1)
 }
 \arguments{
-\item{i}{Effective annual rate.}
+\item{i}{Effective annual interest rate as a decimal (0.05 = 5 \%).}
 
-\item{t}{Time(s) in years.}
+\item{t}{Time in years; a vector gives one factor per time.}
 }
 \value{
-Discount factor(s).
+The discount factor(s), one per \code{t}.
 }
 \description{
-v^t = (1+i)^(−t).
+Computes the discount factor v^t = (1+i)^(−t): the value today of 1 paid
+in \code{t} years at effective annual rate \code{i}.
 }
 \examples{
 sc_v(0.05, 1:3)

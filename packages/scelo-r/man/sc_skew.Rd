@@ -13,13 +13,36 @@ sc_kurt(x)
 sc_jarque_bera(x)
 }
 \arguments{
-\item{x}{Numbers.}
+\item{x}{A numeric vector. \code{NA} and infinite values are left out.}
 }
 \value{
-A number (or \code{c(stat, p)} for \code{\link[=sc_jarque_bera]{sc_jarque_bera()}}).
+\code{sc_skew()} and \code{sc_kurt()} one number (\code{NA} with fewer than 3 and
+4 values respectively, or when every value is the same);
+\code{sc_jarque_bera()} a named vector \code{c(stat, p)} (\code{NA} with fewer than 8
+values).
 }
 \description{
-Adjusted Fisher-Pearson skewness G1, adjusted excess kurtosis G2 (what
-e1071 type 2, SAS and Excel report) and the Jarque-Bera statistic with
-its chi-square(2) p-value (on the unadjusted g1 / g2; \code{NA} below n = 8).
+Three measures of the shape of a distribution.
+
+\code{sc_skew()} measures how lopsided it is: 0 for a symmetric distribution,
+positive for a long right tail, negative for a long left tail. It is the
+adjusted Fisher-Pearson sample skewness G1, the small-sample-corrected
+figure that Excel's \code{SKEW}, SAS and \code{e1071::skewness(type = 2)} report.
+
+\code{sc_kurt()} measures how heavy the tails are compared with a normal
+distribution (excess kurtosis: about 0 for a normal, positive for heavier
+tails). It is the adjusted sample excess kurtosis G2 (Excel's \code{KURT},
+SAS, \code{e1071::kurtosis(type = 2)}).
+
+\code{sc_jarque_bera()} tests whether the numbers could have come from a
+normal distribution (the Jarque-Bera test). The statistic is
+n/6 * (g1^2 + g2^2 / 4), where g1 and g2 are the plain (unadjusted)
+sample skewness and excess kurtosis; under normality it follows a
+chi-square distribution with 2 degrees of freedom, which gives the
+p-value. A small p-value (below 0.05, say) is evidence against normality.
+}
+\examples{
+sc_skew(c(1, 2, 3, 4, 100))
+sc_kurt(c(1, 2, 3, 4, 100))
+sc_jarque_bera(0:9)
 }

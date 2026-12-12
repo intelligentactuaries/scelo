@@ -13,24 +13,40 @@ sc_anomaly(
 )
 }
 \arguments{
-\item{series}{Values: a named numeric vector, or a data frame.}
+\item{series}{The values, in one of three forms: a numeric vector with
+the dates as its names; a numeric vector with the dates passed in
+\code{dates}; or a data frame with a date column (found by name: \code{date},
+\code{as_at}, \code{valuation_date}, ...) and a numeric column (the first numeric
+column is used). Dates are \code{Date} / \code{POSIXt} values or ISO strings such
+as \code{"2024-01-31"}.}
 
-\item{dates}{Dates of \code{series} when it is not named.}
+\item{dates}{Dates of \code{series} when it is a vector without names.}
 
-\item{baseline}{Baseline values (same forms as \code{series}); \code{NULL} uses the series.}
+\item{baseline}{The reference period the normal is computed from, in the
+same forms as \code{series} (for example 1991 to 2020). \code{NULL}: the normal
+comes from \code{series} itself.}
 
-\item{baseline_dates}{Dates of \code{baseline} when it is not named.}
+\item{baseline_dates}{Dates of \code{baseline} when it is a vector without
+names.}
 
-\item{by}{"month" or "day" (day of year).}
+\item{by}{The season used for the normal: \code{"month"} takes one mean per
+calendar month; any other value (write \code{"day"}) takes one mean per day
+of the year, 1 to 366.}
 }
 \value{
-A numeric vector named by date.
+A numeric vector named by date: each value minus the normal for
+its month or day. A value whose month or day does not occur in the
+baseline is \code{NA}.
 }
 \description{
-The series minus its monthly (or day-of-year) climatology, taken from
-\code{baseline} or from the series itself. \code{series} is a numeric vector with
-dates as names (or \code{dates} given), or a data frame with a date column
-(inferred by alias) and one numeric column.
+Subtracts the seasonal normal from a dated series, leaving how unusual
+each value is for its time of year.
+}
+\details{
+The seasonal normal (the climatology) is the mean of the baseline for
+each calendar month, or for each day of the year. The anomaly of a value
+is the value minus the normal of its own month or day: positive means
+above normal for the season, negative below.
 }
 \examples{
 cl <- sc_sample("climate")

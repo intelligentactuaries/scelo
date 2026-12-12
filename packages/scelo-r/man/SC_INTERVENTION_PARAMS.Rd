@@ -10,5 +10,9 @@ A character vector.
 SC_INTERVENTION_PARAMS
 }
 \description{
-The parameters a council intervention may shift
+The names \code{\link[=sc_apply_intervention]{sc_apply_intervention()}} accepts as \code{param}: the weights of
+the three capitals (\code{alphaM}, \code{alphaT}, \code{alphaR}), the weights inside
+relational capital (\code{wF}, \code{wRel}, \code{wS}), the shares of time
+(\code{pProduction}, \code{pFamily}, \code{pReligion}, \code{pSpatial}, \code{pLeisure}), the
+starting levels (\code{initFamily}, \code{initReligion}) and \code{shock}.
 }

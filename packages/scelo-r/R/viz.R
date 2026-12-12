@@ -12,9 +12,14 @@
 
 #' The chart palette
 #'
-#' Surface, ink tokens, the validated categorical series order (first three
-#' pass all-pairs), the one-hue sequential ramp and the diverging pair.
-#' @return A named list.
+#' Returns the colours the scelo charts use, for figures of your own that
+#' must sit beside them.
+#' @return A named list: `surface` (background), `ink` and `ink_2` (text),
+#'   `grid`, `axis`, `muted` (a de-emphasised series), `series` (five
+#'   colours for different series, in the order to use them; only the first
+#'   three are safely told apart by every reader), `series_dark` (the same
+#'   for dark backgrounds), `sequential` (one colour in five steps, light to
+#'   dark, for ordered data) and `diverging` (low, middle, high).
 #' @examples
 #' sc_palette()$series
 #' @export
@@ -89,14 +94,18 @@ sc_palette <- function() list(
 
 #' One-series bar chart
 #'
-#' Magnitude by category: thin bars in one hue, values at the tips, optional
-#' highlighted categories (the rest in the de-emphasis grey).
-#' @param values A named numeric vector, or a data frame with `x` and `y`.
-#' @param x,y Column names when `values` is a data frame.
-#' @param title,subtitle Chart titles.
-#' @param sort Sort by value.
-#' @param highlight Categories to keep in the accent hue.
-#' @param xlab Axis label.
+#' Draws a bar chart of one number per category, with the value written at
+#' the end of each bar.
+#' @param values A named numeric vector or a table (the names are the
+#'   categories), or a data frame, in which case `x` and `y` name the
+#'   columns.
+#' @param x,y The category column and the number column, when `values` is a
+#'   data frame.
+#' @param title,subtitle The chart title, and a smaller line under it.
+#' @param sort `TRUE` (the default) orders the bars by value. `FALSE` keeps
+#'   the order of the data.
+#' @param highlight Categories to draw in colour; every other bar is greyed.
+#' @param xlab A label for the value axis.
 #' @return The plotted values, invisibly.
 #' @examples
 #' sc_plot_bars(table(sc_sample("claims")$line), title = "Policies by line")
@@ -111,16 +120,22 @@ sc_plot_bars <- function(values, x = NULL, y = NULL, title = NULL, subtitle = NU
 
 #' Event rate by group
 #'
-#' Lapse rate by country, by MBTI ...: sorted bars in one hue with a 95 %
-#' Poisson interval and n in the label; the overall rate as a reference line.
-#' @param df A data frame.
-#' @param by Group column.
-#' @param event 0/1 (or count) column.
-#' @param exposure Optional exposure column (rate per unit of exposure).
-#' @param title Chart title.
-#' @param ci Draw the interval.
-#' @param min_n Drop groups with fewer rows.
-#' @return The summary table, invisibly.
+#' Draws how often an event happens in each group, for example the lapse
+#' rate by province, with a 95% interval on every bar. The rate of a group
+#' is its events divided by its exposure (or by its number of rows when no
+#' exposure is given). The interval treats the events as Poisson counts. A
+#' vertical line marks the rate of all groups together, and each label
+#' carries the group's row count.
+#' @param df A data frame with one row per policy, claim or other unit.
+#' @param by The column to group by.
+#' @param event The event column: 0 / 1 (or `TRUE` / `FALSE`) for whether it
+#'   happened, or a count.
+#' @param exposure A column of exposure (policy-years, say). The rate is
+#'   then per unit of exposure. `NULL`: the rate is per row.
+#' @param title The chart title. `NULL`: "<event> rate by <by>".
+#' @param ci `TRUE` (the default) draws the 95% interval.
+#' @param min_n Leave out groups with fewer rows than this.
+#' @return The summary table (group, events, exposure, n, rate), invisibly.
 #' @examples
 #' d <- sc_sample("claims"); d$settled <- d$settled == "yes"
 #' sc_plot_rates(d, "line", "settled", title = "Settlement rate by line")
@@ -158,11 +173,17 @@ sc_plot_rates <- function(df, by, event, exposure = NULL, title = NULL, ci = TRU
 
 #' Forest plot of a GLM's relativities
 #'
-#' One panel per factor: dots at exp(beta) with 95 % intervals on a log
-#' axis, levels sorted by relativity, the base level hollow at 1, the three
-#' largest labelled.
-#' @param model A `scelo_glm` (log link).
-#' @param title Chart title.
+#' Draws the relativities of a fitted pricing model: how many times higher
+#' or lower each level is than its base level. A relativity is
+#' exp(coefficient) of a generalised linear model (GLM) with a log link:
+#' 1.25 means 25% above the base level, 0.8 means 20% below. There is one
+#' panel per rating factor, a dot for each level with its 95% interval on a
+#' logarithmic axis (so that half and double sit the same distance either
+#' side of 1), and a hollow dot at 1 for the base level. Levels are ordered
+#' by relativity and the three largest are labelled.
+#' @param model What [sc_glm()] returned (a `scelo_glm` with a log link).
+#' @param title The chart title. `NULL`: "Relativities" and the model
+#'   formula.
 #' @return The relativity table, invisibly.
 #' @examples
 #' d <- sc_sample("claims"); d$n <- as.integer(d$paid > 20000)
@@ -221,13 +242,21 @@ sc_plot_relativities <- function(model, title = NULL) {
   invisible(out)
 }
 
-#' Three small multiples of a BasicTerm projection
+#' Three charts of a term-life projection
 #'
-#' Annual cash flows (premiums, claims, expenses), the cumulative PV of net
-#' cash flow, and the policies in force.
-#' @param table A [sc_basicterm()] table.
-#' @param title Chart title.
-#' @return The annual table, invisibly.
+#' Draws a term-life projection as three charts: yearly cash flows, the
+#' running present value of profit, and policies in force. The first chart
+#' shows premiums, claims and expenses per projection year. The second
+#' accumulates the present value (PV) of net cash flow month by month, marks
+#' the break-even month when there is one, and labels where it ends: a
+#' negative end value means the business loses money on this basis. The
+#' third shows the number of policies still in force.
+#' @param table What [sc_basicterm()] returned: one row per month with
+#'   `month`, `premiums`, `claims`, `expenses`, `pv_net_cf` and, for the
+#'   third chart, `inforce_policies`.
+#' @param title The title above the three charts. `NULL`: the table's own
+#'   title.
+#' @return The annual cash-flow table, invisibly.
 #' @examples
 #' sc_plot_projection(sc_basicterm(sc_sample("lifelib-mp")))
 #' @export
@@ -250,7 +279,7 @@ sc_plot_projection <- function(table, title = NULL) {
   panel(range(annual$year), c(0, max(annual[-1]) * 1.05), "Annual cash flows")
   for (i in 1:3) graphics::lines(annual$year, annual[[i + 1]], col = .sc_pal$series[i], lwd = 2)
   .sc_legend(c("premiums", "claims", "expenses"), .sc_pal$series[1:3])
-  panel(c(0, max(t$month) / 12), range(c(0, cum)) * c(1, 1.05), "Cumulative PV of net cash flow")
+  panel(c(0, max(t$month) / 12), range(c(0, cum)) * c(1, 1.05), "Cumulative present value of net cash flow")
   graphics::polygon(c(t$month / 12, rev(t$month / 12)), c(cum, rep(0, length(cum))), col = grDevices::adjustcolor(.sc_pal$series[1], 0.10), border = NA)
   graphics::lines(t$month / 12, cum, col = .sc_pal$series[1], lwd = 2)
   graphics::abline(h = 0, col = .sc_pal$ink_2, lwd = 0.8)
@@ -271,10 +300,13 @@ sc_plot_projection <- function(table, title = NULL) {
 
 #' The SCR build-up
 #'
-#' Sub-risk charges as bars in one hue, the undiversified sum and the
-#' diversified SCR in ink, the diversification benefit in the subtitle.
-#' @param table An [sc_scr_life()] or [sc_aggregate_scr()] table.
-#' @param title Chart title.
+#' Draws how a solvency capital requirement (SCR) is built up from the
+#' charge for each risk: one bar per risk charge (mortality, lapse, expense
+#' and so on), then the plain sum of the charges and the SCR after
+#' diversification, which is lower because the risks do not all strike
+#' together. The subtitle gives the diversification benefit.
+#' @param table What [sc_scr_life()] or [sc_aggregate_scr()] returned.
+#' @param title The chart title. `NULL`: the table's own title.
 #' @return The plotted values, invisibly.
 #' @examples
 #' sc_plot_scr(sc_scr_life(sc_sample("lifelib-mp")))
@@ -293,12 +325,26 @@ sc_plot_scr <- function(table, title = NULL) {
             sub = sprintf("diversification %s (%.0f%% of the charges)", .sc_fmt(div), 100 * div / total), vline = scr)
 }
 
-#' IFRS 17 CSM roll-forward
+#' IFRS 17 CSM run-off
 #'
-#' The closing balance by year (line, from CSM0) beside the yearly release
-#' (columns), on the same x-axis.
-#' @param table An [sc_csm()] table.
-#' @param title Chart title.
+#' Draws how a contractual service margin (CSM) runs off: its balance at
+#' each year end, and the amount released to profit each year. The CSM is
+#' the unearned profit of a group of insurance contracts under IFRS 17. It
+#' is set up when the contracts are first recognised and released to profit
+#' or loss as cover is provided. The left chart is the closing balance by
+#' year, starting from the CSM at issue; the right chart is each year's
+#' release.
+#'
+#' A group whose premiums do not cover its claims, expenses and risk
+#' adjustment is onerous: it has no CSM, only a loss component recognised
+#' at once. Then there is nothing to run off, and the figure says so, with
+#' the loss component and the present values behind it, in place of two
+#' empty charts. (The bundled `lifelib-mp` sample is onerous on the default
+#' illustrative assumptions, which is why the example below triples the
+#' premiums.)
+#' @param table What [sc_csm()] returned: one row per year with `year`,
+#'   `csm_open`, `release` and `csm_close`.
+#' @param title The title above the charts. `NULL`: the table's own title.
 #' @return The table, invisibly.
 #' @examples
 #' sc_plot_csm(sc_csm(sc_sample("lifelib-mp"), sc_basicterm_assumptions(premium_mult = 3), ra = 0.05))
@@ -310,31 +356,61 @@ sc_plot_csm <- function(table, title = NULL) {
   graphics::layout(matrix(1:2, nrow = 1))
   graphics::par(oma = c(0, 0, 2.2, 0), family = "sans", bg = .sc_pal$surface, mar = c(3.2, 4.6, 2, 1), mgp = c(2, 0.5, 0), tcl = -0.25, col.axis = .sc_pal$ink_2, cex.axis = 0.8, las = 1)
   yrs <- c(t$year[1] - 1, t$year); bal <- c(t$csm_open[1], t$csm_close)
-  graphics::plot.new(); graphics::plot.window(xlim = range(yrs), ylim = c(0, max(bal) * 1.08))
-  .sc_grid(2); .sc_axis(2); .sc_axis(1, fmt = FALSE)
-  graphics::polygon(c(yrs, rev(yrs)), c(bal, rep(0, length(bal))), col = grDevices::adjustcolor(.sc_pal$series[1], 0.10), border = NA)
-  graphics::lines(yrs, bal, col = .sc_pal$series[1], lwd = 2)
-  graphics::points(yrs[1], bal[1], pch = 21, bg = .sc_pal$series[1], col = .sc_pal$surface, cex = 1.2, lwd = 1.4)
-  graphics::text(yrs[1], bal[1], paste0("  CSM at issue ", .sc_fmt(bal[1])), adj = 0, cex = 0.75, col = .sc_pal$ink_2)
-  graphics::mtext("year", side = 1, line = 2, cex = 0.75, col = .sc_pal$ink_2)
-  graphics::mtext("CSM balance (closing)", side = 3, line = 0.4, adj = 0, font = 2, cex = 0.85, col = .sc_pal$ink)
-  graphics::plot.new(); graphics::plot.window(xlim = range(yrs), ylim = c(0, max(t$release) * 1.08))
-  .sc_grid(2); .sc_axis(2); .sc_axis(1, fmt = FALSE)
-  graphics::rect(t$year - 0.3, 0, t$year + 0.3, t$release, col = .sc_pal$series[1], border = .sc_pal$surface, lwd = 1.2)
-  graphics::mtext("year", side = 1, line = 2, cex = 0.75, col = .sc_pal$ink_2)
-  graphics::mtext("Release to P&L (coverage units)", side = 3, line = 0.4, adj = 0, font = 2, cex = 0.85, col = .sc_pal$ink)
+  none <- !(max(abs(bal), na.rm = TRUE) > 0 || max(abs(t$release), na.rm = TRUE) > 0)   # no CSM at all: onerous, or nothing to run off
+  panel <- function(top, draw) {
+    graphics::plot.new(); graphics::plot.window(xlim = range(yrs), ylim = if (none) c(0, 1) else c(0, top * 1.08))
+    if (none) .sc_axis(2, at = 0) else { .sc_grid(2); .sc_axis(2) }
+    .sc_axis(1, fmt = FALSE)
+    draw()
+    graphics::mtext("year", side = 1, line = 2, cex = 0.75, col = .sc_pal$ink_2)
+  }
+  panel(max(bal), function() {
+    graphics::polygon(c(yrs, rev(yrs)), c(bal, rep(0, length(bal))), col = grDevices::adjustcolor(.sc_pal$series[1], 0.10), border = NA)
+    graphics::lines(yrs, bal, col = .sc_pal$series[1], lwd = 2)
+    if (!none) {
+      graphics::points(yrs[1], bal[1], pch = 21, bg = .sc_pal$series[1], col = .sc_pal$surface, cex = 1.2, lwd = 1.4)
+      graphics::text(yrs[1], bal[1], paste0("  CSM at issue ", .sc_fmt(bal[1])), adj = 0, cex = 0.75, col = .sc_pal$ink_2)
+    }
+  })
+  graphics::mtext("CSM balance at year end", side = 3, line = 0.4, adj = 0, font = 2, cex = 0.85, col = .sc_pal$ink)
+  panel(max(t$release), function() {
+    graphics::rect(t$year - 0.3, 0, t$year + 0.3, t$release, col = .sc_pal$series[1], border = .sc_pal$surface, lwd = 1.2)
+  })
+  graphics::mtext("CSM released to profit or loss each year", side = 3, line = 0.4, adj = 0, font = 2, cex = 0.85, col = .sc_pal$ink)
   graphics::mtext(title %||% sc_title(table) %||% "IFRS 17 CSM", side = 3, line = 0.6, adj = 0, outer = TRUE, font = 2, cex = 0.95, col = .sc_pal$ink)
+  if (none) {
+    loss <- attr(table, "loss_component"); pv <- attr(table, "pv"); ra <- attr(table, "ra") %||% 0
+    big <- function(x) formatC(x, format = "f", digits = 0, big.mark = ",")
+    msg <- "No contractual service margin (CSM) to run off: the balance is 0 in every year."
+    if (!is.null(loss) && isTRUE(loss > 0)) {
+      msg <- c("No contractual service margin (CSM): these contracts are onerous at initial recognition.",
+               sprintf("Loss component %s, recognised in profit or loss at once.", big(loss)))
+      if (all(c("premiums", "claims", "expenses") %in% names(pv))) {
+        msg <- c(msg, sprintf("PV premiums %s do not cover PV claims %s + PV expenses %s%s", big(pv[["premiums"]]), big(pv[["claims"]]), big(pv[["expenses"]]),
+                              if (ra > 0) sprintf(" + risk adjustment %s.", big(ra)) else "."))
+      }
+    }
+    # one note across both panels, in the middle of the device
+    graphics::par(fig = c(0, 1, 0, 1), oma = c(0, 0, 0, 0), mar = c(0, 0, 0, 0), new = TRUE)
+    graphics::plot.new(); graphics::plot.window(xlim = c(0, 1), ylim = c(0, 1))
+    h <- 0.07 * length(msg) + 0.06
+    w <- min(0.94, max(graphics::strwidth(msg, cex = 0.8)) + 0.06)
+    graphics::rect(0.5 - w / 2, 0.52 - h / 2, 0.5 + w / 2, 0.52 + h / 2, col = .sc_pal$surface, border = .sc_pal$axis, lwd = 0.8)
+    graphics::text(0.5, 0.52 + (rev(seq_along(msg)) - (length(msg) + 1) / 2) * 0.07, msg, cex = 0.8, col = .sc_pal$ink)
+  }
   invisible(t)
 }
 
 #' Lines over x
 #'
-#' Up to five series as 2 px lines in the fixed categorical order, with a
-#' legend; a single series is end-labelled instead.
+#' Draws up to five columns as lines against one x column, with a legend; a
+#' single column is labelled at its end.
 #' @param df A data frame.
-#' @param x X column.
-#' @param ys Series columns (at most five).
-#' @param title,subtitle Chart titles.
+#' @param x The column for the horizontal axis (years, tenors, ages).
+#' @param ys The columns to draw, at most five. More than five colours
+#'   cannot be told apart reliably, so a longer vector is refused: draw the
+#'   rest in a second chart.
+#' @param title,subtitle The chart title, and a smaller line under it.
 #' @return `df`, invisibly.
 #' @examples
 #' sc_plot_lines(sc_df(sc_discount_curve(0.04, max_tenor = 20)), "tenor", c("discount factor", "1y forward"))
@@ -355,10 +431,14 @@ sc_plot_lines <- function(df, x, ys, title = NULL, subtitle = NULL) {
 
 #' Development curves of a triangle
 #'
-#' One line per origin in the one-hue ordinal ramp (oldest light, latest
-#' dark), first and last origin labelled.
-#' @param tri A cumulative triangle (see [sc_triangle()]).
-#' @param title Chart title.
+#' Draws a claims triangle as development curves: one line per origin period
+#' (accident or underwriting year), showing how its claims grow with age.
+#' Older origins are drawn light and the latest dark; the first and last are
+#' labelled.
+#' @param tri A cumulative triangle as [sc_triangle()] returns it: one row
+#'   per origin, one column per development period, `NA` where not yet
+#'   developed.
+#' @param title The chart title. `NULL`: the triangle's own title.
 #' @return The triangle, invisibly.
 #' @examples
 #' sc_plot_triangle(sc_triangle(sc_sample("claims")))

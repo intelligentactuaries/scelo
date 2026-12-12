@@ -7,26 +7,51 @@
 sc_life_table(basis = NULL, df = NULL, ..., ages = NULL, radix = 1e+05)
 }
 \arguments{
-\item{basis}{A mortality basis (see \code{\link[=sc_qx]{sc_qx()}}).}
+\item{basis}{The mortality basis: \code{NULL} or \code{"makeham"} (the illustrative
+law), \code{"gompertz"}, a list of Gompertz-Makeham parameters \code{A}, \code{B}, \code{c},
+\code{multiplier}, a data frame with age and qx (or lx, or deaths and
+exposure) columns, a numeric vector of qx named by age, or a \code{scelo_qx}.
+\code{\link[=sc_qx]{sc_qx()}} describes each.}
 
-\item{df}{A data frame holding the basis, when \code{basis} is not the frame.}
+\item{df}{The data frame holding the rates when it is not passed as
+\code{basis} itself.}
 
-\item{...}{Passed to \code{\link[=sc_qx]{sc_qx()}}: column names (\code{age}, \code{qx_col}, \code{lx},
-\code{deaths}, \code{exposure_col}) and Makeham overrides (\code{A}, \code{B}, \code{c},
-\code{multiplier}).}
+\item{...}{Passed to \code{\link[=sc_qx]{sc_qx()}}: the column names \code{age}, \code{qx_col}, \code{lx},
+\code{deaths}, \code{exposure_col} when the columns are not found by name, and the
+Gompertz-Makeham overrides \code{A}, \code{B}, \code{c}, \code{multiplier}.}
 
-\item{ages}{\code{c(from, to)} age range.}
+\item{ages}{\code{c(from, to)}: the age range of the table, both ends
+included; \code{NA} leaves an end open. Left \code{NULL}: every age in the basis
+(20 to 110 for the illustrative law).}
 
-\item{radix}{l(first age).}
+\item{radix}{The number of lives at the first age, l(first age).}
 }
 \value{
-A \code{scelo_table}.
+A \code{scelo_table}, one row per age, with the columns
+\itemize{
+\item \code{age}: the age x;
+\item \code{qx}: the probability that a life aged x dies before age x + 1;
+\item \code{px}: the probability that it survives the year, 1 - qx;
+\item \code{lx}: the number of lives surviving to exact age x, out of \code{radix} at
+the first age;
+\item \code{dx}: the number dying between x and x + 1, lx * qx;
+\item \code{Lx}: the years lived between x and x + 1 by those lives, lx - dx / 2
+(deaths taken to fall evenly over the year);
+\item \code{Tx}: the years lived after age x, the sum of Lx from x upward;
+\item \code{ex}: the complete expectation of life at age x, Tx / lx.
+}
+
+The notes give the basis (with the illustrative warning where it
+applies), the radix and the age at which the table was closed.
 }
 \description{
-Age, qx, px, lx, dx, Lx, Tx, ex. \code{sc_life_table()} uses the illustrative
-Makeham basis; \code{sc_life_table(df)} your qx. The last age carries qx = 1
-so Tx / ex are finite; Lx uses the uniform-deaths approximation
-lx - dx / 2.
+Builds a life table from a mortality basis: one row per age with qx, px,
+lx, dx, Lx, Tx and ex. The table follows \code{radix} lives from the first age:
+how many are still alive at each age, how many die in each year, and how
+long the survivors can expect to live. \code{sc_life_table()} uses Scelo's
+ILLUSTRATIVE Gompertz-Makeham basis; \code{sc_life_table(df)} uses the rates in
+your own data frame. The last age is closed with qx = 1, so that Tx and ex
+are finite.
 }
 \examples{
 lt <- sc_life_table()

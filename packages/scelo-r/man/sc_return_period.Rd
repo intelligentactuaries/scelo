@@ -11,20 +11,44 @@ sc_return_period(
 )
 }
 \arguments{
-\item{losses}{One value per year (annual maxima / totals), or an event
-set with \code{years} = the length of record.}
+\item{losses}{Either one loss per year (each year's largest loss, or its
+total), or, together with \code{years}, an event set: every event loss in a
+record of \code{years} years, with any number of events in a year. Missing
+values are dropped.}
 
-\item{years}{Years of record for an event set (\code{NULL}: one loss per year).}
+\item{years}{Length of the record in years when \code{losses} is an event set.
+\code{NULL}: the losses are taken as one per year and the record length is
+the number of losses.}
 
-\item{periods}{Return periods to tabulate.}
+\item{periods}{The return periods, in years, to tabulate.}
 }
 \value{
-A \code{scelo_table} of \code{return_period}, \code{empirical}, \code{gumbel}.
+A \code{scelo_table} with one row per return period: \code{return_period}
+(years), \code{empirical} (blank beyond the record) and \code{gumbel} (blank when
+\code{years} is given). The basis says how many values over how many years
+were used; the note restates the two methods.
 }
 \description{
-From annual maxima or an event set: empirical (Weibull plotting position
-(T + 1) / rank with log-linear interpolation, blank beyond the record)
-and Gumbel (method of moments, only when the losses are one per year).
+Estimates the loss that is exceeded on average once every T years, for a
+list of return periods T, from a history of losses.
+}
+\details{
+A return period of 100 years (a "1-in-100" loss) is the loss level that
+has a 1 in 100 chance of being exceeded in any one year. Two estimates
+are given for each period:
+\itemize{
+\item \code{empirical}: read off the data. The losses are sorted largest first and
+the k-th largest is given the return period (T + 1) / k, where T is the
+number of years of record (the Weibull plotting position). Periods in
+between are interpolated on the logarithm of the return period. Periods
+longer than the record supports, T + 1 years, are left blank rather
+than extrapolated.
+\item \code{gumbel}: read off a fitted curve, so it can go beyond the record. A
+Gumbel distribution (the standard distribution for the largest value in
+a year) is fitted to the losses by the method of moments and read at
+the probability 1 - 1/T. It is filled in only when the losses are one
+per year, because the fit assumes annual maxima.
+}
 }
 \examples{
 set.seed(1)

@@ -77,7 +77,10 @@ sc_tab(df, "Region")               # Stata's tab
 sc_suggest(df)                     # the cleaning plan with evidence
 clean <- sc_clean(df)              # the 9 safe ops
 clean <- sc_clean(df, "all")       # + dedupe, drop empty/constant, impute, cap outliers, snake_case
+clean <- sc_clean(df, list(premium = "parse-numbers", age = c("sentinels", "median")))   # one column, one method
+clean <- sc_clean(df, columns = c("premium", "age"))                                    # the plan, on these columns only
 sc_combine(a, b)                   # append or join-left, decided from the schemas and keys
+sc_join(policies, claims, regions, key = "policy_id")   # any number of datasets; sc_append and sc_combine too
 
 # ── life ─────────────────────────────────────────────────────────────────
 sc_life_table(qx_df)               # from any basis (qx / lx / deaths + exposure / Makeham)
@@ -107,7 +110,7 @@ sc_fairness(df, "y", "score", "group"); sc_fairness_audit(df, "score", "protecte
 
 # ── forecast & swarm ────────────────────────────────────────────────────
 sc_wmtr("pension scheme with a weakening sponsor covenant")   # same numbers as the IDE
-sc_council("…scenario…", subset = 32)                          # needs the swarm (Scelo IDE / bun run dev:swarm)
+sc_council("…scenario…", subset = 32)                          # needs the swarm: a separate program that Scelo IDE runs, so keep the IDE open
 sc_society("…scenario…", size = 200)
 
 # ── charts (base graphics, no extra package) ────────────────────────────

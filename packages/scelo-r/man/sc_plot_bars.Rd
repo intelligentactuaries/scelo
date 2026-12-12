@@ -16,24 +16,28 @@ sc_plot_bars(
 )
 }
 \arguments{
-\item{values}{A named numeric vector, or a data frame with \code{x} and \code{y}.}
+\item{values}{A named numeric vector or a table (the names are the
+categories), or a data frame, in which case \code{x} and \code{y} name the
+columns.}
 
-\item{x, y}{Column names when \code{values} is a data frame.}
+\item{x, y}{The category column and the number column, when \code{values} is a
+data frame.}
 
-\item{title, subtitle}{Chart titles.}
+\item{title, subtitle}{The chart title, and a smaller line under it.}
 
-\item{sort}{Sort by value.}
+\item{sort}{\code{TRUE} (the default) orders the bars by value. \code{FALSE} keeps
+the order of the data.}
 
-\item{highlight}{Categories to keep in the accent hue.}
+\item{highlight}{Categories to draw in colour; every other bar is greyed.}
 
-\item{xlab}{Axis label.}
+\item{xlab}{A label for the value axis.}
 }
 \value{
 The plotted values, invisibly.
 }
 \description{
-Magnitude by category: thin bars in one hue, values at the tips, optional
-highlighted categories (the rest in the de-emphasis grey).
+Draws a bar chart of one number per category, with the value written at
+the end of each bar.
 }
 \examples{
 sc_plot_bars(table(sc_sample("claims")$line), title = "Policies by line")

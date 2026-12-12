@@ -9,10 +9,28 @@ sc_corr(df, method = "pearson", min_abs = 0)
 \arguments{
 \item{df}{A data frame.}
 
-\item{method}{pearson / spearman / kendall.}
+\item{method}{Which correlation coefficient:
+\itemize{
+\item \code{"pearson"} (the default): the usual linear correlation.
+\item \code{"spearman"}: rank correlation; picks up any monotone relationship
+and is not thrown by outliers.
+\item \code{"kendall"}: Kendall's tau, a rank correlation based on concordant
+and discordant pairs.
+}}
 
-\item{min_abs}{Blank cells weaker than this.}
+\item{min_abs}{Hide weak correlations: cells whose absolute value is
+below this become \code{NA}, so the strong ones stand out. 0 (the default)
+keeps everything.}
+}
+\value{
+A square matrix with the numeric column names on both axes and
+values between -1 and 1.
 }
 \description{
-Correlation matrix of the numeric columns
+Computes the correlation between every pair of numeric columns. Only
+numeric columns are used (logical and text columns are left out). Each
+pair is correlated over the rows where both values are present.
+}
+\examples{
+sc_corr(sc_sample("claims"), min_abs = 0.5)
 }

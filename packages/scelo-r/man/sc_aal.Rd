@@ -7,18 +7,36 @@
 sc_aal(event_losses, frequencies = NULL, years = NULL)
 }
 \arguments{
-\item{event_losses}{Event losses.}
+\item{event_losses}{One loss per event. Missing values are dropped; with
+\code{frequencies}, an event whose loss or frequency is missing is left out
+as a pair.}
 
-\item{frequencies}{Annual frequency per event (\code{NULL} for a history).}
+\item{frequencies}{The annual frequency of each event, in the same order
+and of the same length as \code{event_losses}: 0.01 for a 1-in-100-year
+event, 2 for one expected twice a year. Give this for an event set;
+\code{NULL} for a history.}
 
-\item{years}{Years of record (for a history).}
+\item{years}{The number of years the losses were observed over. Give this
+for a history; it is not used when \code{frequencies} is given.}
 }
 \value{
-A number.
+A number: the average annual loss, in the units of the losses.
 }
 \description{
-Sum of f_e * L_e for an event set with annual frequencies, or sum of L
-over the years of record for a history.
+Works out the average annual loss (AAL): the loss to expect in an average
+year.
+}
+\details{
+There are two ways to get it, depending on what you hold:
+\itemize{
+\item an event set with frequencies (a catastrophe model's event loss table):
+multiply each event's loss by its annual frequency, the number of times
+a year the event is expected to happen, and add the products up over
+all the events. An event expected once in 10 years (frequency 0.1) that
+would cost 1,000,000 contributes 100,000 a year.
+\item a loss history: add up the losses and divide by the number of years the
+record covers.
+}
 }
 \examples{
 sc_aal(c(10, 20, 30), years = 3)

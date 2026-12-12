@@ -7,14 +7,26 @@
 sc_quick(data)
 }
 \arguments{
-\item{data}{A data frame or a file path.}
+\item{data}{A data frame, or a file to load (anything \code{\link[=sc_load]{sc_load()}} reads).}
 }
 \value{
-A \code{scelo_table} (the profile) with attributes \code{plan} and \code{describe}.
+A \code{scelo_table}, the profile, with one row per column. Its notes
+say how many cleaning steps are proposed and how many of them are safe,
+and name the numeric column with the widest relative spread
+(coefficient of variation, CV). The attribute \code{plan} holds the cleaning
+plan from \code{\link[=sc_suggest]{sc_suggest()}} and \code{describe} the descriptive statistics
+(\code{NULL} when the frame has nothing to describe).
 }
 \description{
-What is in this file and what it needs: the profile with the cleaning
-plan in \code{attr(, "plan")} and the descriptive report in \code{attr(, "describe")}.
+Takes a first look at a file or a data frame in one call: what each
+column holds, and what cleaning it needs.
+}
+\details{
+It runs \code{\link[=sc_profile]{sc_profile()}} (one row per column: type, missing values,
+distinct values, summary figures), \code{\link[=sc_describe]{sc_describe()}} (the descriptive
+statistics of the numeric columns) and \code{\link[=sc_suggest]{sc_suggest()}} (the cleaning steps
+the data asks for) and returns the profile with the other two attached.
+Nothing is changed in the data.
 }
 \examples{
 q <- sc_quick(sc_sample("dirty"))

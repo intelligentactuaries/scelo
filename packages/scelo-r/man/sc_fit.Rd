@@ -7,19 +7,32 @@
 sc_fit(x, dists = c("lognormal", "gamma", "pareto", "weibull", "exponential"))
 }
 \arguments{
-\item{x}{A sample (non-positive and missing values are dropped).}
+\item{x}{The sample, for example claim amounts. Missing and non-positive
+values are dropped; at least 5 positive values are needed.}
 
-\item{dists}{Families to fit.}
+\item{dists}{Which distributions to fit, by name (capitals ignored), with the
+parameters each reports (Loss Models notation): \code{"lognormal"} (\code{mu},
+\code{sigma}: mean and standard deviation of ln X); \code{"gamma"} (shape \code{alpha},
+scale \code{theta}); \code{"pareto"} (shape \code{alpha}, scale \code{theta}: Pareto type
+II, Lomax); \code{"weibull"} (\code{shape}, \code{scale}); \code{"exponential"} (mean
+\code{theta}). All five by default. A name that is not one of these gives a
+row marked \code{failed}.}
 }
 \value{
-A \code{scelo_table} with \code{distribution}, \code{params}, \code{loglik}, \code{aic},
-\code{ks} and one \verb{p_<name>} column per parameter.
+A \code{scelo_table} with one row per distribution, best AIC first, and
+columns \code{distribution}, \code{params} (the fitted parameters as text),
+\code{loglik} (log-likelihood), \code{aic}, \code{ks} and one \verb{p_<name>} column per
+parameter (\code{p_mu}, \code{p_sigma}, \code{p_alpha}, \code{p_theta}, \code{p_shape},
+\code{p_scale}), \code{NA} where a distribution does not have that parameter.
 }
 \description{
-Fits of the usual severity families to a positive sample, ranked by AIC,
-with the parameters in Loss Models notation (lognormal mu sigma, gamma
-alpha theta, pareto alpha theta, weibull shape scale, exponential theta),
-the log-likelihood and a Kolmogorov-Smirnov distance.
+Fits claim-size (severity) distributions to a sample of amounts by maximum
+likelihood and ranks them, best fit first. Each named distribution is
+fitted to the positive values of \code{x}; the table is sorted by the Akaike
+information criterion (AIC = 2k − 2·log-likelihood, k parameters; lower is
+better) and also shows the Kolmogorov-Smirnov (KS) distance, the largest
+gap between the sample's and the fitted distribution function (smaller is
+better).
 }
 \examples{
 sc_fit(rlnorm(300, 8, 1))

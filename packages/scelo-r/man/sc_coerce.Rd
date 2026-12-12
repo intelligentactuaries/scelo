@@ -10,8 +10,22 @@ sc_coerce(df)
 \item{df}{A data frame.}
 }
 \value{
-A data frame with numeric-looking text columns typed as numbers.
+A data frame with the same columns, the text ones typed.
 }
 \description{
-Apply Scelo's import coercion to every text column
+Types every text column of a data frame the way Scelo IDE types a file at
+import. Each cell of a character or factor column goes through
+\code{\link[=sc_coerce_cell]{sc_coerce_cell()}}. A column whose cells are all numbers afterwards
+becomes numeric (integer when every value is whole and none is missing);
+a column that still holds some text stays character, trimmed, with its
+missing markers as \code{NA}, so the odd cells (\code{"6+"} in a column of numbers)
+stay visible for \code{\link[=sc_clean]{sc_clean()}} to deal with. Columns that are already
+numeric, logical or dates are not touched.
+}
+\details{
+\code{\link[=sc_load]{sc_load()}} does this for you; call \code{sc_coerce()} on a frame you read some
+other way (\code{read.csv(colClasses = "character")}, a database query).
+}
+\examples{
+str(sc_coerce(data.frame(n = c("1", "2"), id = c("007", "NA"))))
 }

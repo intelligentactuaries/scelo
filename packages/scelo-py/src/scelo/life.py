@@ -3,9 +3,14 @@
 The table generators follow packages/scelo-core/src/actuarialTables.ts
 line for line (the IDE's "build a life table at 4 %" chat command), so a
 table built here is the table the IDE builds. Beyond those: Whittaker–
-Henderson graduation, Lee–Carter (SVD, random-walk-with-drift forecast),
-Kaplan–Meier, policy-year exposure, and a numpy port of lifelib's
-BasicTerm_ME monthly projection with Scelo's illustrative assumptions.
+Henderson graduation, Lee–Carter (fitted by singular value decomposition,
+SVD, with a random-walk-with-drift forecast), Kaplan–Meier, policy-year
+exposure, and a numpy port of lifelib's BasicTerm_ME monthly projection
+with Scelo's illustrative assumptions, on which the Solvency II solvency
+capital requirement (SCR) and the IFRS 17 contractual service margin (CSM)
+are computed.
+
+qx is the probability of dying within the year at age x.
 
 A mortality basis is any of:
   * a DataFrame with age + qx (or age + lx, or age + deaths + exposure),
@@ -35,14 +40,58 @@ __all__ = [
 ]
 
 ILLUSTRATIVE_MAKEHAM = {"A": 0.00022, "B": 2.7e-6, "c": 1.124}
+"""The Gompertz-Makeham parameters A, B and c that every life function uses when it is given no mortality basis.
+
+They are ILLUSTRATIVE, not a published standard table, and every table built on them says so in its notes.
+The force of mortality at age x is A + B·c^x (see :func:`makeham`).
+"""
+
 Basis = Union[str, Dict[str, float], pd.DataFrame, pd.Series, "QxTable", None]
+"""What the life functions accept as a mortality basis.
+
+``None`` or ``"makeham"`` (Scelo's illustrative Gompertz-Makeham law), ``"gompertz"``, a dict of
+Gompertz-Makeham parameters (``A``, ``B``, ``c``, ``multiplier``), a DataFrame with an age column and a qx
+column (or lx, or deaths and exposure), a Series of qx indexed by age, or a ``QxTable`` from :func:`qx`.
+qx is the probability of dying within the year at age x.
+"""
 
 
 # ── mortality laws ──────────────────────────────────────────────────────────
 
 def makeham(ages: Sequence[float], A: float = ILLUSTRATIVE_MAKEHAM["A"], B: float = ILLUSTRATIVE_MAKEHAM["B"],
             c: float = ILLUSTRATIVE_MAKEHAM["c"], multiplier: float = 1.0) -> pd.Series:
-    """Gompertz–Makeham qx from μx = A + B·cˣ, integrated over the year: qx = 1 − exp(−(A + B·cˣ·(c−1)/ln c)·m)."""
+    """Compute Gompertz-Makeham mortality rates qx (the probability of dying within the year at age x) for the ages given.
+
+    The force of mortality is mu(x) = A + B·c^x. Integrated over the year of age it gives
+    qx = 1 − exp(−(A + B·c^x·(c − 1)/ln c)·multiplier), kept within 0 and 1. With the default
+    parameters this is Scelo's ILLUSTRATIVE basis (``ILLUSTRATIVE_MAKEHAM``), not a published
+    standard table.
+
+    Parameters
+    ----------
+    ages : sequence of numbers
+        The ages x to compute a rate for, for example ``range(20, 111)``. Whole or fractional.
+    A : float, default 0.00022
+        The part of the force of mortality that does not depend on age (accidents and the like).
+    B : float, default 2.7e-06
+        The level of the part that grows with age.
+    c : float, default 1.124
+        The factor by which the age-dependent part grows each year of age (above 1 for mortality
+        that rises with age; 1 itself is not allowed).
+    multiplier : float, default 1.0
+        Scales the integrated force of mortality: 1.0 leaves the law as it is, 1.2 makes mortality
+        about 20 % heavier, 0.8 about 20 % lighter.
+
+    Returns
+    -------
+    pandas.Series
+        qx, named ``qx``, indexed by age (the index is named ``age``).
+
+    Examples
+    --------
+    >>> sc.makeham([60, 61]).round(5).tolist()
+    [0.0034, 0.00379]
+    """
     x = np.asarray(ages, dtype=float)
     integral = A + (B * c ** x * (c - 1)) / math.log(c)
     q = 1 - np.exp(-integral * multiplier)
@@ -50,7 +99,25 @@ def makeham(ages: Sequence[float], A: float = ILLUSTRATIVE_MAKEHAM["A"], B: floa
 
 
 def gompertz(ages: Sequence[float], B: float = ILLUSTRATIVE_MAKEHAM["B"], c: float = ILLUSTRATIVE_MAKEHAM["c"]) -> pd.Series:
-    """Gompertz qx (Makeham with A = 0)."""
+    """Compute Gompertz mortality rates qx (the probability of dying within the year at age x) for the ages given.
+
+    Gompertz is the Gompertz-Makeham law with no age-independent part (A = 0): the force of
+    mortality is mu(x) = B·c^x and qx = 1 − exp(−B·c^x·(c − 1)/ln c). See :func:`makeham`.
+
+    Parameters
+    ----------
+    ages : sequence of numbers
+        The ages x to compute a rate for.
+    B : float, default 2.7e-06
+        The level of the force of mortality.
+    c : float, default 1.124
+        The factor by which the force of mortality grows each year of age.
+
+    Returns
+    -------
+    pandas.Series
+        qx, named ``qx``, indexed by age.
+    """
     return makeham(ages, 0.0, B, c)
 
 
@@ -58,6 +125,25 @@ def gompertz(ages: Sequence[float], B: float = ILLUSTRATIVE_MAKEHAM["B"], c: flo
 
 @dataclass
 class QxTable:
+    """A resolved mortality basis: one annual qx (the probability of dying within the year) per age, with where it came from.
+
+    :func:`qx` returns one, and every life function accepts one wherever it takes a ``basis``.
+
+    Attributes
+    ----------
+    ages : numpy.ndarray
+        Consecutive whole ages.
+    qx : numpy.ndarray
+        qx at each of those ages.
+    label : str
+        What the basis is, as used in table titles, for example ``Gompertz–Makeham (illustrative)``.
+    notes : list of str
+        What was done to read it: the illustrative-basis warning, percentages divided by 100,
+        ages interpolated, crude rates flagged.
+
+    ``series()`` gives qx as a pandas Series indexed by age.
+    """
+
     ages: np.ndarray
     qx: np.ndarray
     label: str
@@ -81,13 +167,78 @@ def _fill_gaps(by_age: Dict[int, float]) -> Tuple[np.ndarray, np.ndarray, int]:
 def qx(basis: Basis = None, df: Optional[pd.DataFrame] = None, *, ages: Optional[Tuple[Optional[int], Optional[int]]] = None,
        age: Optional[str] = None, qx_col: Optional[str] = None, lx: Optional[str] = None, deaths: Optional[str] = None,
        exposure_col: Optional[str] = None, **makeham_kw: float) -> QxTable:
-    """Resolve any mortality basis to an annual (age, qx) table.
+    """Read any mortality basis into one table of annual qx (the probability of dying within the year at age x) by age.
 
-    ``qx()`` → Scelo's illustrative Makeham from 20 to 110; ``qx(df)`` finds
-    age + qx / lx / deaths + exposure columns; ``qx(series)`` takes qx by
-    age; ``qx(dict(A=…, B=…, c=…))`` a custom Makeham. Gaps in an age range
-    are interpolated linearly; percent-shaped qx (> 1) is divided by 100;
-    crude deaths ÷ exposure rates are flagged as ungraduated.
+    Every life function calls this first, which is why they all accept the same kinds of basis:
+
+    - nothing at all: Scelo's ILLUSTRATIVE Gompertz-Makeham law for ages 20 to 110. It is not a
+      published standard table, and the notes of every result built on it say so;
+    - a DataFrame: the age column is found, then, in this order, a qx column, an lx column
+      (survivors; qx = 1 − l(x+1)/l(x)), or deaths and exposure columns (crude qx = deaths /
+      exposure, flagged as ungraduated). Several rows for one age are averaged (qx, lx) or
+      summed (deaths, exposure);
+    - a Series: qx indexed by age;
+    - a dict of Makeham parameters: your own Gompertz-Makeham law.
+
+    Ages missing inside the range are filled by straight-line interpolation, and qx values above
+    1 are taken to be percentages and divided by 100; the notes record both.
+
+    Parameters
+    ----------
+    basis : str, dict, DataFrame, Series or QxTable, optional
+        The mortality basis. One of:
+
+        - ``None`` or ``"makeham"`` (also ``"illustrative"``, ``"gompertz-makeham"``): the
+          illustrative Gompertz-Makeham law;
+        - ``"gompertz"``: the same law with A = 0;
+        - a dict with any of the keys ``A``, ``B``, ``c``, ``multiplier``: a Gompertz-Makeham law
+          with your parameters (a key left out keeps the illustrative value; see :func:`makeham`);
+        - a DataFrame with an age column and a qx column, an lx column, or deaths and exposure
+          columns;
+        - a Series of qx indexed by age;
+        - a ``QxTable`` from an earlier call, returned as it is.
+
+        No other string is a basis: there are no built-in standard tables.
+    df : DataFrame, optional
+        The frame holding the rates when it is not passed as ``basis`` itself: ``qx(None, df)``
+        is the same as ``qx(df)``.
+    ages : tuple (from, to), optional
+        Keep only the ages in this range, both ends included; ``None`` leaves an end open, as in
+        ``(60, None)``. For a Gompertz-Makeham law it is the range generated (20 to 110 when left
+        out).
+    age : str, optional
+        Name of the age column. Left out, it is found by name: ``age``, ``age_at_entry``,
+        ``issue_age``, ``attained_age``, ``x`` and similar (capitals and punctuation ignored).
+    qx_col : str, optional
+        Name of the qx column. Left out, it is found by name: ``qx``, ``q_x``, ``mortality``,
+        ``mortality_rate``, ``death_rate``, ``q``, ``rate``.
+    lx : str, optional
+        Name of the lx column (survivors to each age). Naming it makes the rates come from it;
+        left out, it is found by name (``lx``, ``l_x``, ``lives``, ``survivors``) when the frame
+        has no qx column.
+    deaths : str, optional
+        Name of the column of deaths at each age. Naming it makes the rates come from deaths and
+        exposure; left out, it is found by name (``deaths``, ``d``, ``dx``, ``actual_deaths``,
+        ``died``, ``events``) when the frame has neither qx nor lx.
+    exposure_col : str, optional
+        Name of the exposure column (lives or life-years at risk at each age), used with
+        ``deaths``. Found by name: ``exposure``, ``exposed_to_risk``, ``etr``, ``person_years``,
+        ``policy_years`` and similar.
+    **makeham_kw : float
+        ``A``, ``B``, ``c``, ``multiplier``: Gompertz-Makeham parameters that override the dict
+        or the illustrative values when the basis is a law. Other names are ignored.
+
+    Returns
+    -------
+    QxTable
+        ``ages`` (consecutive whole ages), ``qx``, ``label`` and ``notes``; ``.series()`` gives
+        qx as a Series indexed by age. The last age is not closed here: :func:`life_table` and
+        the factor functions set qx = 1 there.
+
+    Examples
+    --------
+    >>> sc.qx(ages=(60, 62)).series().round(5).tolist()
+    [0.0034, 0.00379, 0.00423]
     """
     notes: List[str] = []
     if isinstance(basis, QxTable):
@@ -118,7 +269,8 @@ def qx(basis: Basis = None, df: Optional[pd.DataFrame] = None, *, ages: Optional
         by_age = {int(round(float(k))): float(v) for k, v in s.items()}
         label = f"qx from `{basis.name or 'qx'}` by age"
     else:
-        assert df is not None
+        if df is None:
+            raise ValueError(f"unknown mortality basis {basis!r}: use \"makeham\", \"gompertz\", a dict of A, B, c, a frame with age and qx columns, or a qx Series indexed by age")
         a = infer(df, "age", age)
         have_q = qx_col or (infer(df, "qx", None, required=False, exclude=[a]) if lx is None and deaths is None else None)
         have_l = lx or (infer(df, "lx", None, required=False, exclude=[a]) if have_q is None and deaths is None else None)
@@ -212,10 +364,55 @@ def _ages_arg(ages: Any) -> Optional[Tuple[Optional[int], Optional[int]]]:
 
 @tool
 def life_table(basis: Basis = None, df: Optional[pd.DataFrame] = None, *, ages: Any = None, radix: float = 100_000, **kw: Any) -> Table:
-    """Life table: age, qx, px, lx, dx, Lx, Tx, ex. ``life_table()`` uses the illustrative Makeham basis; ``life_table(df)`` your qx.
+    """Build a life table from a mortality basis: one row per age with qx, px, lx, dx, Lx, Tx and ex.
 
-    The last age carries qx = 1 so Tx / ex are finite; Lx uses the
-    uniform-deaths approximation lx − ½dx.
+    The table follows ``radix`` lives from the first age: how many are still alive at each age,
+    how many die in each year, and how long the survivors can expect to live.
+    ``life_table()`` uses Scelo's ILLUSTRATIVE Gompertz-Makeham basis; ``life_table(df)`` uses
+    the rates in your own frame. The last age is closed with qx = 1, so that Tx and ex are
+    finite.
+
+    Parameters
+    ----------
+    basis : str, dict, DataFrame, Series or QxTable, optional
+        The mortality basis: ``None`` or ``"makeham"`` (the illustrative law), ``"gompertz"``, a
+        dict of Gompertz-Makeham parameters ``A``, ``B``, ``c``, ``multiplier``, a DataFrame with
+        age and qx (or lx, or deaths and exposure) columns, a Series of qx indexed by age, or a
+        ``QxTable``. :func:`qx` describes each.
+    df : DataFrame, optional
+        The frame holding the rates when it is not passed as ``basis`` itself.
+    ages : tuple (from, to), optional
+        The age range of the table, both ends included; ``None`` leaves an end open. Left out:
+        every age in the basis (20 to 110 for the illustrative law).
+    radix : float, default 100000
+        The number of lives at the first age, l(first age).
+    **kw
+        Passed to :func:`qx`: the column names ``age``, ``qx_col``, ``lx``, ``deaths``,
+        ``exposure_col`` when the columns are not found by name, and the Gompertz-Makeham
+        overrides ``A``, ``B``, ``c``, ``multiplier``.
+
+    Returns
+    -------
+    Table
+        One row per age with the columns
+
+        - ``age``: the age x;
+        - ``qx``: the probability that a life aged x dies before age x + 1;
+        - ``px``: the probability that it survives the year, 1 − qx;
+        - ``lx``: the number of lives surviving to exact age x, out of ``radix`` at the first age;
+        - ``dx``: the number dying between x and x + 1, lx·qx;
+        - ``Lx``: the years lived between x and x + 1 by those lives, lx − dx/2 (deaths taken to
+          fall evenly over the year);
+        - ``Tx``: the years lived after age x, the sum of Lx from x upward;
+        - ``ex``: the complete expectation of life at age x, Tx/lx.
+
+        The notes give the basis (with the illustrative warning where it applies), the radix and
+        the age at which the table was closed.
+
+    Examples
+    --------
+    >>> sc.life_table(ages=(60, 100), radix=1000).columns.tolist()
+    ['age', 'qx', 'px', 'lx', 'dx', 'Lx', 'Tx', 'ex']
     """
     q = qx(basis, df, ages=_ages_arg(ages), **kw)
     L = _life_cols(q, radix)
@@ -227,7 +424,47 @@ def life_table(basis: Basis = None, df: Optional[pd.DataFrame] = None, *, ages: 
 
 @tool
 def commutation(basis: Basis = None, df: Optional[pd.DataFrame] = None, *, i: float = 0.04, ages: Any = None, radix: float = 100_000, **kw: Any) -> Table:
-    """Commutation functions at interest ``i``: age, lx, dx, v^x, Dx, Nx, Cx, Mx, Rx, Sx (v^x measured from the first tabulated age)."""
+    """Build the commutation functions of a mortality basis at interest rate ``i``: Dx, Nx, Cx, Mx, Rx and Sx by age.
+
+    Commutation functions combine survival and discounting once, so that annuity and assurance
+    values become ratios of two columns: the whole-life annuity-due at age x is Nx/Dx and the
+    whole-life assurance is Mx/Dx (see :func:`factors`).
+
+    Parameters
+    ----------
+    basis : str, dict, DataFrame, Series or QxTable, optional
+        The mortality basis: ``None`` or ``"makeham"`` (the illustrative law), ``"gompertz"``, a
+        dict of Gompertz-Makeham parameters ``A``, ``B``, ``c``, ``multiplier``, a DataFrame with
+        age and qx (or lx, or deaths and exposure) columns, a Series of qx indexed by age, or a
+        ``QxTable``. :func:`qx` describes each.
+    df : DataFrame, optional
+        The frame holding the rates when it is not passed as ``basis`` itself.
+    i : float, default 0.04
+        The annual effective interest rate, as a fraction (0.04 is 4 %).
+    ages : tuple (from, to), optional
+        The age range of the table, both ends included; ``None`` leaves an end open.
+    radix : float, default 100000
+        The number of lives at the first age. It cancels in every ratio.
+    **kw
+        Passed to :func:`qx`: column names and Gompertz-Makeham overrides.
+
+    Returns
+    -------
+    Table
+        One row per age with the columns
+
+        - ``age``, ``lx`` (lives surviving to age x) and ``dx`` (deaths between x and x + 1);
+        - ``v^x``: the discount factor v = 1/(1 + i) raised to the years since the first age in
+          the table (so it is 1 at the first age; ratios of columns are not affected);
+        - ``Dx`` = v^x·lx;
+        - ``Nx``: the sum of Dx from age x upward;
+        - ``Cx`` = v^(x+1)·dx;
+        - ``Mx``: the sum of Cx from age x upward;
+        - ``Rx``: the sum of Mx from age x upward;
+        - ``Sx``: the sum of Nx from age x upward.
+
+        The last age is closed with qx = 1, as in :func:`life_table`.
+    """
     q = qx(basis, df, ages=_ages_arg(ages), **kw)
     L = _life_cols(q, radix)
     C = _commutation(L, i)
@@ -238,10 +475,56 @@ def commutation(basis: Basis = None, df: Optional[pd.DataFrame] = None, *, i: fl
 
 @tool
 def factors(basis: Basis = None, df: Optional[pd.DataFrame] = None, *, i: float = 0.04, n: Optional[int] = None, ages: Any = None, **kw: Any) -> Table:
-    """Annuity and assurance factors by age: äx, ax, Ax and, with a term ``n``, äx:n, A¹x:n, nEx, Ax:n.
+    """Compute annuity and assurance factors for every age in a mortality basis: the expected present value of 1 a year, or of a benefit of 1.
 
-    äx = Nx/Dx (annuity-due), ax = äx − 1, Ax = Mx/Dx (end-of-year benefit);
-    äx:n = (Nx − Nx+n)/Dx, A¹x:n = (Mx − Mx+n)/Dx, nEx = Dx+n/Dx, Ax:n = A¹x:n + nEx.
+    Without a term it gives the whole-life factors; with a term ``n`` it adds the temporary
+    annuity, the term assurance, the pure endowment and the endowment assurance. Payments are
+    yearly and death benefits are paid at the end of the year of death.
+
+    Parameters
+    ----------
+    basis : str, dict, DataFrame, Series or QxTable, optional
+        The mortality basis: ``None`` or ``"makeham"`` (the illustrative law), ``"gompertz"``, a
+        dict of Gompertz-Makeham parameters ``A``, ``B``, ``c``, ``multiplier``, a DataFrame with
+        age and qx (or lx, or deaths and exposure) columns, a Series of qx indexed by age, or a
+        ``QxTable``. :func:`qx` describes each.
+    df : DataFrame, optional
+        The frame holding the rates when it is not passed as ``basis`` itself.
+    i : float, default 0.04
+        The annual effective interest rate, as a fraction (0.04 is 4 %).
+    n : int, optional
+        A term in years. Left out (or 0): the whole-life factors only.
+    ages : tuple (from, to), optional
+        The age range of the table, both ends included; ``None`` leaves an end open.
+    **kw
+        Passed to :func:`qx`: column names and Gompertz-Makeham overrides.
+
+    Returns
+    -------
+    Table
+        One row per age with the columns
+
+        - ``age``;
+        - ``äx``: the whole-life annuity-due, 1 a year paid in advance while the life survives,
+          Nx/Dx;
+        - ``ax``: the whole-life immediate annuity, 1 a year paid in arrears, äx − 1;
+        - ``Ax``: the whole-life assurance, 1 paid at the end of the year of death, Mx/Dx;
+
+        and, when ``n`` is given (the column names carry the number, as in ``äx:10``):
+
+        - ``äx:n``: the temporary annuity-due, at most n payments in advance, (Nx − Nx+n)/Dx;
+        - ``A¹x:n``: the term assurance, 1 at the end of the year of death if the life dies
+          within n years, (Mx − Mx+n)/Dx;
+        - ``nEx``: the pure endowment, 1 paid if the life survives n years, Dx+n/Dx;
+        - ``Ax:n``: the endowment assurance, 1 on death within n years or on survival to the
+          end of them, A¹x:n + nEx.
+
+        The term columns are blank (NaN) where x + n runs past the last age of the basis.
+
+    Examples
+    --------
+    >>> sc.factors(i=0.04, n=10).columns.tolist()
+    ['age', 'äx', 'ax', 'Ax', 'äx:10', 'A¹x:10', '10Ex', 'Ax:10']
     """
     q = qx(basis, df, ages=_ages_arg(ages), **kw)
     L = _life_cols(q, 100_000)
@@ -266,7 +549,51 @@ def factors(basis: Basis = None, df: Optional[pd.DataFrame] = None, *, i: float 
 
 
 def annuity(x: int, basis: Basis = None, df: Optional[pd.DataFrame] = None, *, i: float = 0.04, n: Optional[int] = None, due: bool = True, **kw: Any) -> float:
-    """One number: äx (``due=True``) or ax at age x, temporary for ``n`` years if given."""
+    """Calculate one life annuity factor at age x: the expected present value of 1 a year paid while the life survives, as an annuity-due or an immediate annuity.
+
+    An annuity-due (``due=True``) pays at the start of each year, the first payment now; an
+    immediate annuity (``due=False``) pays at the end of each year. With a term ``n`` the
+    payments stop after n years (a temporary annuity); without one they continue for life.
+
+    Parameters
+    ----------
+    x : int
+        The age of the life. It must be an age in the basis.
+    basis : str, dict, DataFrame, Series or QxTable, optional
+        The mortality basis: ``None`` or ``"makeham"`` (the illustrative law), ``"gompertz"``, a
+        dict of Gompertz-Makeham parameters ``A``, ``B``, ``c``, ``multiplier``, a DataFrame with
+        age and qx (or lx, or deaths and exposure) columns, a Series of qx indexed by age, or a
+        ``QxTable``. :func:`qx` describes each.
+    df : DataFrame, optional
+        The frame holding the rates when it is not passed as ``basis`` itself.
+    i : float, default 0.04
+        The annual effective interest rate, as a fraction.
+    n : int, optional
+        The most yearly payments made. Left out: payments for the whole of life.
+    due : bool, default True
+        ``True``: an annuity-due, paid in advance (äx, or äx:n with a term).
+        ``False``: an immediate annuity, paid in arrears (ax = äx − 1, or with a term
+        ax:n = äx:n − 1 + nEx).
+    **kw
+        Passed to :func:`qx`: column names, ``ages`` and Gompertz-Makeham overrides.
+
+    Returns
+    -------
+    float
+        The annuity factor: multiply it by the yearly payment to get the expected present value.
+
+    Raises
+    ------
+    ValueError
+        If age ``x`` is not in the basis.
+
+    Examples
+    --------
+    >>> round(sc.annuity(65, i=0.04), 4)                    # annuity-due for life
+    14.8746
+    >>> round(sc.annuity(65, i=0.04, n=10, due=False), 4)   # immediate annuity for 10 years
+    7.7629
+    """
     f = factors(basis, df, i=i, n=n, **kw)
     row = f[f["age"] == x]
     if row.empty:
@@ -278,7 +605,49 @@ def annuity(x: int, basis: Basis = None, df: Optional[pd.DataFrame] = None, *, i
 
 
 def assurance(x: int, basis: Basis = None, df: Optional[pd.DataFrame] = None, *, i: float = 0.04, n: Optional[int] = None, endowment: bool = False, **kw: Any) -> float:
-    """One number: Ax (whole life), A¹x:n (term, ``n`` given) or Ax:n (``endowment=True``)."""
+    """Calculate one assurance factor at age x: the expected present value of a benefit of 1 paid on death, as a whole-life, term or endowment assurance.
+
+    The benefit is paid at the end of the year of death. Without a term it is a whole-life
+    assurance; with a term ``n`` it is a term assurance (death within n years only) or, with
+    ``endowment=True``, an endowment assurance (death within n years, or survival to the end of
+    them).
+
+    Parameters
+    ----------
+    x : int
+        The age of the life. It must be an age in the basis.
+    basis : str, dict, DataFrame, Series or QxTable, optional
+        The mortality basis: ``None`` or ``"makeham"`` (the illustrative law), ``"gompertz"``, a
+        dict of Gompertz-Makeham parameters ``A``, ``B``, ``c``, ``multiplier``, a DataFrame with
+        age and qx (or lx, or deaths and exposure) columns, a Series of qx indexed by age, or a
+        ``QxTable``. :func:`qx` describes each.
+    df : DataFrame, optional
+        The frame holding the rates when it is not passed as ``basis`` itself.
+    i : float, default 0.04
+        The annual effective interest rate, as a fraction.
+    n : int, optional
+        The term in years. Left out: a whole-life assurance, Ax = Mx/Dx.
+    endowment : bool, default False
+        Used only with ``n``. ``False``: the term assurance A¹x:n = (Mx − Mx+n)/Dx.
+        ``True``: the endowment assurance Ax:n = A¹x:n + nEx, which also pays on survival.
+    **kw
+        Passed to :func:`qx`: column names, ``ages`` and Gompertz-Makeham overrides.
+
+    Returns
+    -------
+    float
+        The assurance factor: multiply it by the sum assured to get the expected present value.
+
+    Raises
+    ------
+    ValueError
+        If age ``x`` is not in the basis.
+
+    Examples
+    --------
+    >>> round(sc.assurance(40, i=0.04, n=20), 5)
+    0.01643
+    """
     f = factors(basis, df, i=i, n=n, **kw)
     row = f[f["age"] == x]
     if row.empty:
@@ -291,10 +660,55 @@ def assurance(x: int, basis: Basis = None, df: Optional[pd.DataFrame] = None, *,
 @tool
 def premium(basis: Basis = None, df: Optional[pd.DataFrame] = None, *, i: float = 0.04, product: str = "term", ages: Any = None, step: int = 5,
             terms: Sequence[int] = (10, 15, 20, 25, 30), per: float = 1000.0, **kw: Any) -> Table:
-    """Annual net (equivalence-principle) premium per ``per`` of sum assured: age × term grid, payable in advance.
+    """Compute a grid of annual net premiums by age and policy term for a term assurance, an endowment or a whole-life policy.
 
-    ``product`` = term / endowment / whole-life. P = per·A/ä with no expense
-    loading and no margin: a pure risk premium.
+    The net premium is the level yearly amount, paid in advance while the policy is in force,
+    whose expected present value equals that of the benefit (the equivalence principle):
+    P = per·A/ä, with A the assurance factor and ä the annuity-due factor of :func:`factors`.
+    It carries no expense loading and no profit margin: a pure risk premium.
+
+    Parameters
+    ----------
+    basis : str, dict, DataFrame, Series or QxTable, optional
+        The mortality basis: ``None`` or ``"makeham"`` (the illustrative law), ``"gompertz"``, a
+        dict of Gompertz-Makeham parameters ``A``, ``B``, ``c``, ``multiplier``, a DataFrame with
+        age and qx (or lx, or deaths and exposure) columns, a Series of qx indexed by age, or a
+        ``QxTable``. :func:`qx` describes each.
+    df : DataFrame, optional
+        The frame holding the rates when it is not passed as ``basis`` itself.
+    i : float, default 0.04
+        The annual effective interest rate, as a fraction.
+    product : str, default "term"
+        The benefit priced (capitals ignored):
+
+        - ``"term"``: the sum assured on death within the term, P = per·A¹x:n/äx:n;
+        - ``"endowment"`` (anything starting with ``endow``): the sum assured on death within the
+          term or on survival to its end, P = per·Ax:n/äx:n;
+        - ``"whole-life"`` (anything starting with ``whole``, such as ``"whole_life"``): the sum
+          assured on death whenever it happens, premiums payable for life, P = per·Mx/Nx.
+    ages : tuple (from, to), optional
+        The first and last age of the grid. Left out: 20 to 65.
+    step : int, default 5
+        The spacing of the ages in the grid, in years.
+    terms : sequence of int, default (10, 15, 20, 25, 30)
+        The policy terms in years, one column each. Ignored for whole-life.
+    per : float, default 1000.0
+        The sum assured the premium is quoted for: 1000 gives a premium per 1,000 of cover.
+    **kw
+        Passed to :func:`qx`: column names and Gompertz-Makeham overrides.
+
+    Returns
+    -------
+    Table
+        One row per age: ``age``, then one column per term named ``n=10``, ``n=15`` and so on
+        (for whole-life, the single column ``whole life``). A cell is blank (NaN) where age +
+        term runs past the last age of your basis; a Gompertz-Makeham law is extended far enough
+        to fill every cell.
+
+    Examples
+    --------
+    >>> sc.premium(i=0.04, product="term", ages=(30, 40)).columns.tolist()
+    ['age', 'n=10', 'n=15', 'n=20', 'n=25', 'n=30']
     """
     product = {"endow": "endowment", "whole": "whole-life"}.get(product.lower()[:5], product.lower())
     if product not in ("term", "endowment", "whole-life"):
@@ -339,10 +753,52 @@ def premium(basis: Basis = None, df: Optional[pd.DataFrame] = None, *, i: float 
 @tool
 def ae(df: pd.DataFrame, expected: Basis = None, *, age: Optional[str] = None, deaths: Optional[str] = None, exposure: Optional[str] = None,
        band: int = 5, by: Optional[str] = None) -> Table:
-    """Actual vs expected by age band: exposure, actual, expected = Σ exposure × qx(basis), A/E, crude qx, with a total row.
+    """Compare the deaths that happened with the deaths a mortality basis predicts, by age band (an actual-versus-expected, or A/E, study).
 
-    ``expected`` defaults to the illustrative Makeham basis; pass a qx
-    DataFrame / Series or a standard table. ``by`` adds a grouping column.
+    For each row, expected deaths = exposure × qx of the expected basis at that age (qx is the
+    probability of dying within the year). The rows are summed into ``band``-year age bands and
+    A/E = actual deaths / expected deaths. A/E above 1 means more deaths than the basis
+    predicts (heavier mortality), below 1 fewer. A total row closes the table.
+
+    Parameters
+    ----------
+    df : DataFrame
+        The experience: one row per age (or per finer cell) with an age, the deaths observed and
+        the exposure.
+    expected : str, dict, DataFrame, Series or QxTable, optional
+        The mortality basis to compare against: a DataFrame with age and qx columns, a Series of
+        qx indexed by age, a dict of Gompertz-Makeham parameters, ``"makeham"`` / ``"gompertz"``,
+        or a ``QxTable`` (:func:`qx` describes each). Left out: Scelo's ILLUSTRATIVE
+        Gompertz-Makeham basis. An age the basis does not cover adds no expected deaths.
+    age : str, optional
+        Name of the age column. Left out, it is found by name: ``age``, ``age_at_entry``,
+        ``attained_age``, ``x`` and similar.
+    deaths : str, optional
+        Name of the column of deaths observed. Found by name: ``deaths``, ``d``, ``dx``,
+        ``actual_deaths``, ``died``, ``events``, ``actual``. A blank cell counts as 0.
+    exposure : str, optional
+        Name of the exposure column: the lives or life-years at risk. Found by name:
+        ``exposure``, ``exposed_to_risk``, ``etr``, ``person_years``, ``policy_years`` and
+        similar. A row with a missing age or exposure is left out.
+    band : int, default 5
+        The width of the age bands in years: 5 gives 60–64, 65–69 and so on; 1 gives single ages.
+    by : str, optional
+        Name of a column to split the study by (sex, smoker status, product): one block of age
+        bands per value. The total row is for all values together.
+
+    Returns
+    -------
+    Table
+        One row per age band (per value of ``by`` when given), then a ``total`` row, with the
+        columns ``age band``, ``exposure``, ``actual deaths``, ``expected deaths``, ``A/E``
+        (actual / expected) and ``crude qx`` (actual deaths / exposure). With ``by``, its
+        column comes first and reads ``all`` on the total row.
+
+    Examples
+    --------
+    >>> x = pd.DataFrame({"age": [60, 61, 62], "deaths": [1, 0, 2], "exposure": [300, 300, 300]})
+    >>> round(float(sc.ae(x)["A/E"].iloc[-1]), 3)
+    0.875
     """
     a = infer(df, "age", age)
     d = infer(df, "deaths", deaths, exclude=[a])
@@ -379,10 +835,59 @@ def ae(df: pd.DataFrame, expected: Basis = None, *, age: Optional[str] = None, d
 @tool
 def model_points(df: pd.DataFrame, *, age: Optional[str] = None, sex: Optional[str] = None, term: Optional[str] = None,
                  sum_assured: Optional[str] = None, premium_col: Optional[str] = None, band: int = 5) -> Table:
-    """Group a policy file into model points by age band × sex × term: count, total sum assured, mean premium, mean age.
+    """Group a policy-by-policy file into model points: one row for each age band, sex and policy term, standing for all the policies in it.
 
-    Output matches lifelib's basic_term model-point table so it feeds
-    BasicTerm / IFRS 17 / SCR runs directly.
+    Model points let a projection run on a few hundred rows instead of on every policy. The
+    columns have the names of lifelib's basic_term model-point table.
+
+    Parameters
+    ----------
+    df : DataFrame
+        The policy file, one row per policy.
+    age : str, optional
+        Name of the column of age at entry. Left out, it is found by name: ``age``,
+        ``age_at_entry``, ``issue_age`` and similar. Rows without an age are left out.
+    sex : str, optional
+        Name of the sex column (found by name: ``sex``, ``gender``). Values are cut to their
+        first letter in capitals (``M``, ``F``); a blank becomes ``?``. Without a sex column all
+        policies are grouped under ``all``.
+    term : str, optional
+        Name of the column of policy term in years (found by name: ``policy_term``, ``term``,
+        ``term_years``). Without one, the grouping is by age band and sex only.
+    sum_assured : str, optional
+        Name of the sum assured column (found by name: ``sum_assured``, ``sa``, ``face_amount``,
+        ``benefit``, ``sum_insured``). Without one it is 0.
+    premium_col : str, optional
+        Name of the column of premium per policy (found by name: ``premium_pp``, ``premium``,
+        ``annual_premium``, ``monthly_premium``, ``prem``). Without one the mean is 0.
+    band : int, default 5
+        The width of the age bands in years.
+
+    Returns
+    -------
+    Table
+        One row per group with the columns
+
+        - ``model_point_id``: ``MP0001``, ``MP0002`` and so on;
+        - ``age_band``: for example ``30–34``;
+        - ``age_at_entry``: the mean age of the group, rounded to a whole year;
+        - ``sex`` and ``policy_term``: the values grouped on;
+        - ``policy_count``: the number of policies in the group;
+        - ``sum_assured``: the mean sum assured per policy (``policy_count`` × ``sum_assured``
+          is the group's total);
+        - ``premium_pp``: the mean premium per policy.
+
+        The table goes straight into ``sc.basicterm``, ``sc.csm`` and ``sc.scr_life``, which
+        multiply each row by its ``policy_count``. (Before 0.1.3 ``sum_assured`` held the
+        group's total, so a projection of the grouped table counted it ``policy_count`` times.)
+
+        Grouping loses the differences inside a band: compare a liability figure on the grouped
+        and the ungrouped file before relying on it.
+
+    Examples
+    --------
+    >>> sc.model_points(sc.sample("lifelib-mp"), band=10).columns.tolist()
+    ['model_point_id', 'age_band', 'age_at_entry', 'sex', 'policy_term', 'policy_count', 'sum_assured', 'premium_pp']
     """
     a = infer(df, "age", age)
     s = infer(df, "sex", sex, required=False)
@@ -395,7 +900,7 @@ def model_points(df: pd.DataFrame, *, age: Optional[str] = None, sex: Optional[s
     work["term"] = pd.to_numeric(df.loc[work.index, t], errors="coerce") if t else np.nan
     work["sa"] = pd.to_numeric(df.loc[work.index, sa], errors="coerce").fillna(0) if sa else 0.0
     work["prem"] = pd.to_numeric(df.loc[work.index, pr], errors="coerce").fillna(0) if pr else 0.0
-    g = work.groupby(["band", "sex", "term"], dropna=False).agg(n=("age", "size"), age=("age", "mean"), sa=("sa", "sum"), prem=("prem", "mean")).reset_index()
+    g = work.groupby(["band", "sex", "term"], dropna=False).agg(n=("age", "size"), age=("age", "mean"), sa=("sa", "mean"), prem=("prem", "mean")).reset_index()
     g = g.sort_values(["band", "sex", "term"]).reset_index(drop=True)
     out = pd.DataFrame({
         "model_point_id": [f"MP{i + 1:04d}" for i in range(len(g))],
@@ -408,7 +913,7 @@ def model_points(df: pd.DataFrame, *, age: Optional[str] = None, sex: Optional[s
         "premium_pp": g["prem"],
     })
     return Table(out, title=f"Model points · {len(df):,} policies → {len(out)} groups", basis=f"{band}y bands", stage="hard", notes=[
-        f"Grouped by {band}-year age band{' × sex' if s else ''}{' × policy term' if t else ''}: policy_count = policies in the group, sum_assured = total, premium_pp = mean per policy, age_at_entry = group mean (rounded). Shape matches lifelib's basic_term model-point table.",
+        f"Grouped by {band}-year age band{' × sex' if s else ''}{' × policy term' if t else ''}: policy_count = policies in the group, sum_assured and premium_pp = mean per policy, age_at_entry = group mean (rounded). Shape matches lifelib's basic_term model-point table: policy_count × sum_assured is the group's total.",
         "Grouping loses within-band heterogeneity: validate a liability metric on grouped vs seriatim before relying on it.",
     ])
 
@@ -416,7 +921,27 @@ def model_points(df: pd.DataFrame, *, age: Optional[str] = None, sex: Optional[s
 # ── survival helpers ────────────────────────────────────────────────────────
 
 def survival(q: Union[pd.Series, Sequence[float]], t: Optional[int] = None) -> Union[pd.Series, float]:
-    """tpx from a qx vector: the survival curve (Series) or a single t-year probability from the first age."""
+    """Turn a run of yearly death probabilities qx into survival probabilities tpx: the chance that the life is still alive t years on.
+
+    Parameters
+    ----------
+    q : Series or sequence of float
+        qx (the probability of dying within the year) for consecutive ages, starting at the
+        life's present age.
+    t : int, optional
+        A number of years. Left out, the whole curve is returned.
+
+    Returns
+    -------
+    pandas.Series or float
+        Without ``t``: a Series named ``tpx`` indexed by the years 0, 1, ..., len(q), starting at
+        1.0. With ``t``: the single probability of surviving t years.
+
+    Examples
+    --------
+    >>> sc.survival([0.1, 0.2, 1.0]).round(2).tolist()
+    [1.0, 0.9, 0.72, 0.0]
+    """
     qs = pd.Series(q, dtype=float)
     p = np.cumprod(1 - qs.to_numpy())
     s = pd.Series(np.concatenate([[1.0], p]), index=range(len(qs) + 1), name="tpx")
@@ -424,7 +949,32 @@ def survival(q: Union[pd.Series, Sequence[float]], t: Optional[int] = None) -> U
 
 
 def life_expectancy(q: Union[pd.Series, Sequence[float]], curtate: bool = False) -> float:
-    """Complete (ex, uniform deaths) or curtate life expectancy from the qx vector of one life."""
+    """Compute the expected number of further years of life from a run of yearly death probabilities qx starting at the life's present age.
+
+    The curtate expectation counts whole years survived: the sum of tpx (the probability of
+    surviving t years) over t = 1, 2, ... The complete expectation adds half a year, taking
+    deaths to fall evenly over each year. Give qx up to the end of the table: a vector cut
+    short understates the expectation.
+
+    Parameters
+    ----------
+    q : Series or sequence of float
+        qx (the probability of dying within the year) for consecutive ages, starting at the
+        life's present age.
+    curtate : bool, default False
+        ``False``: the complete expectation of life (curtate + 0.5).
+        ``True``: the curtate expectation (whole years only).
+
+    Returns
+    -------
+    float
+        The expectation of life in years.
+
+    Examples
+    --------
+    >>> round(sc.life_expectancy(sc.makeham(range(40, 111))), 2)
+    46.28
+    """
     qs = np.asarray(pd.Series(q, dtype=float).to_numpy())
     p = np.cumprod(1 - qs)
     curt = float(p.sum())
@@ -432,7 +982,21 @@ def life_expectancy(q: Union[pd.Series, Sequence[float]], curtate: bool = False)
 
 
 def close_table(q: pd.Series, omega: Optional[int] = None) -> pd.Series:
-    """Set qx = 1 at the last age (or at ``omega``), truncating beyond it."""
+    """Close a mortality table: set qx (the probability of dying within the year) to 1 at the last age, so that nobody survives beyond it.
+
+    Parameters
+    ----------
+    q : Series
+        qx indexed by age.
+    omega : int, optional
+        The limiting age: ages above it are dropped and the last age left is closed. Left out,
+        the table is closed at the last age it has.
+
+    Returns
+    -------
+    pandas.Series
+        A copy of ``q`` ending in qx = 1.
+    """
     s = q.copy()
     if omega is not None:
         s = s[s.index <= omega]
@@ -441,14 +1005,48 @@ def close_table(q: pd.Series, omega: Optional[int] = None) -> pd.Series:
 
 
 def mx_to_qx(mx: Union[pd.Series, Sequence[float]], assumption: str = "uniform") -> pd.Series:
-    """Central rate → initial rate: q = m/(1 + m/2) under uniform deaths, 1 − e^{−m} under a constant force."""
+    """Convert central death rates mx (deaths per life-year lived) into initial rates qx (the probability of dying within the year).
+
+    Parameters
+    ----------
+    mx : Series or sequence of float
+        The central rates.
+    assumption : str, default "uniform"
+        How deaths are taken to fall within the year of age:
+
+        - ``"uniform"``: evenly over the year, q = m/(1 + m/2);
+        - ``"constant"`` (any value other than ``"uniform"``): at a constant force of mortality,
+          q = 1 − exp(−m).
+
+    Returns
+    -------
+    pandas.Series
+        qx, named ``qx``, kept within 0 and 1.
+    """
     m = pd.Series(mx, dtype=float)
     q = m / (1 + m / 2) if assumption == "uniform" else 1 - np.exp(-m)
     return q.clip(0, 1).rename("qx")
 
 
 def qx_to_mx(q: Union[pd.Series, Sequence[float]], assumption: str = "uniform") -> pd.Series:
-    """Initial rate → central rate: m = q/(1 − q/2) under uniform deaths, −ln(1 − q) under a constant force."""
+    """Convert initial rates qx (the probability of dying within the year) into central death rates mx (deaths per life-year lived).
+
+    Parameters
+    ----------
+    q : Series or sequence of float
+        The initial rates.
+    assumption : str, default "uniform"
+        How deaths are taken to fall within the year of age:
+
+        - ``"uniform"``: evenly over the year, m = q/(1 − q/2);
+        - ``"constant"`` (any value other than ``"uniform"``): at a constant force of mortality,
+          m = −ln(1 − q).
+
+    Returns
+    -------
+    pandas.Series
+        mx, named ``mx``.
+    """
     qq = pd.Series(q, dtype=float)
     m = qq / (1 - qq / 2) if assumption == "uniform" else -np.log(1 - qq)
     return m.rename("mx")
@@ -456,11 +1054,56 @@ def qx_to_mx(q: Union[pd.Series, Sequence[float]], assumption: str = "uniform") 
 
 def epv(cashflows: Sequence[float], x: int, basis: Basis = None, df: Optional[pd.DataFrame] = None, *, i: float = 0.04, due: bool = True,
         on_death: bool = False, **kw: Any) -> float:
-    """Expected present value of a life-contingent cash-flow vector for a life aged x: Σ cf_t · vᵗ · tpx (survival) or Σ cf_t · vᵗ⁺¹ · tpx·q_{x+t} (death).
+    """Compute the expected present value (EPV) of a stream of yearly cash flows that depend on a life aged x surviving, or on its death.
 
-    ``cashflows[t]`` is paid at time t (``due=True``) or t+1 while the life
-    survives; with ``on_death=True`` it is paid at the end of the year of
-    death in year t. Any mortality basis accepted by :func:`qx`.
+    Each cash flow is multiplied by the probability that it is paid and discounted at ``i``.
+    With v = 1/(1 + i), tpx the probability that the life survives t years and q(x+t) the
+    probability that it dies in the year after that:
+
+    - paid in advance while alive (``due=True``): the sum of cf[t]·v^t·tpx;
+    - paid in arrears while alive (``due=False``): the sum of cf[t]·v^(t+1)·(t+1)px;
+    - paid on death (``on_death=True``): the sum of cf[t]·v^(t+1)·tpx·q(x+t), where cf[t] is
+      the benefit paid at the end of year t + 1 if the life dies in that year.
+
+    Parameters
+    ----------
+    cashflows : sequence of float
+        The amounts by policy year, the first for the year starting now. Amounts beyond the last
+        age of the basis are ignored.
+    x : int
+        The age of the life now. It must be an age in the basis.
+    basis : str, dict, DataFrame, Series or QxTable, optional
+        The mortality basis: ``None`` or ``"makeham"`` (the illustrative law), ``"gompertz"``, a
+        dict of Gompertz-Makeham parameters ``A``, ``B``, ``c``, ``multiplier``, a DataFrame with
+        age and qx (or lx, or deaths and exposure) columns, a Series of qx indexed by age, or a
+        ``QxTable``. :func:`qx` describes each. The last age is closed with qx = 1.
+    df : DataFrame, optional
+        The frame holding the rates when it is not passed as ``basis`` itself.
+    i : float, default 0.04
+        The annual effective interest rate, as a fraction.
+    due : bool, default True
+        For payments made while the life survives. ``True``: at the start of each year.
+        ``False``: at the end of each year. Not used when ``on_death=True``.
+    on_death : bool, default False
+        ``False``: the amounts are paid while the life survives. ``True``: the amounts are death
+        benefits, paid at the end of the year of death.
+    **kw
+        Passed to :func:`qx`: column names, ``ages`` and Gompertz-Makeham overrides.
+
+    Returns
+    -------
+    float
+        The expected present value.
+
+    Raises
+    ------
+    ValueError
+        If age ``x`` is not in the basis.
+
+    Examples
+    --------
+    >>> round(sc.epv([1] * 200, 65, i=0.04), 4)   # 1 a year in advance for life: the annuity-due at 65
+    14.8746
     """
     q = qx(basis, df, **kw)
     pos = {int(a): k for k, a in enumerate(q.ages)}
@@ -480,7 +1123,33 @@ def epv(cashflows: Sequence[float], x: int, basis: Basis = None, df: Optional[pd
 
 
 def ae_test(actual: float, expected: float, *, exposure: Optional[float] = None) -> Dict[str, float]:
-    """Is A/E significantly different from 1? Poisson z-test z = (A − E)/√E with its two-sided p-value, and the 95 % interval for A/E."""
+    """Test whether an actual-over-expected (A/E) ratio differs from 1 by more than chance would explain.
+
+    The actual count is taken to be Poisson with mean ``expected``: z = (A − E)/√E, with its
+    two-sided p-value from the normal distribution, and an approximate 95 % interval for A/E,
+    (A ± 1.96·√A)/E. A p-value below 0.05 says the experience differs from the basis at the 5 %
+    level.
+
+    Parameters
+    ----------
+    actual : float
+        The number of deaths (or claims) observed, A.
+    expected : float
+        The number the basis predicts, E. Must be positive.
+    exposure : float, optional
+        Not used in the calculation.
+
+    Returns
+    -------
+    dict
+        ``ae`` (A/E), ``z`` (the test statistic), ``p_value`` (two-sided), ``lower95`` and
+        ``upper95`` (the 95 % interval for A/E).
+
+    Examples
+    --------
+    >>> round(sc.ae_test(120, 100)["p_value"], 4)
+    0.0455
+    """
     a, e = float(actual), float(expected)
     if e <= 0:
         raise ValueError("expected must be positive")
@@ -498,11 +1167,44 @@ def _norm_cdf(z: float) -> float:
 @tool
 def graduate(crude: Union[pd.Series, pd.DataFrame], weights: Optional[Sequence[float]] = None, *, h: float = 100.0, z: int = 2,
              log: bool = True) -> Table:
-    """Whittaker–Henderson graduation: minimise Σ w (g − u)² + h Σ (Δᶻ g)². Returns crude, graduated qx and the residuals.
+    """Smooth crude mortality rates by age into a graduated curve, with the Whittaker-Henderson method.
 
-    ``crude`` is qx by age (Series) or a DataFrame with age + deaths + exposure
-    (weights default to exposure). Graduates log qx by default (``log=True``)
-    so the smoothed rates stay positive; h = smoothness, z = difference order.
+    The graduated rates g minimise  sum of w·(g − u)²  +  h·sum of (Δ^z g)²,  where u are the
+    crude rates, w the weights and Δ^z g the z-th differences of g across ages. The first part
+    keeps the curve close to the data, the second keeps it smooth, and ``h`` sets the balance
+    between the two. Check the signs of the residuals before adopting a graduation.
+
+    Parameters
+    ----------
+    crude : Series or DataFrame
+        The crude rates: a Series of qx (the probability of dying within the year) indexed by
+        age, or a DataFrame with an age column and deaths and exposure columns (or a qx column),
+        read as :func:`qx` reads a frame.
+    weights : sequence of float, optional
+        One weight per age: how much each crude rate is trusted. Left out: the exposure at each
+        age when ``crude`` is a frame with an exposure column, otherwise equal weights. Weights
+        are rescaled to average 1, so ``h`` means the same whatever their size.
+    h : float, default 100.0
+        The smoothing parameter: the larger it is, the smoother the curve and the further it may
+        move from the crude rates.
+    z : int, default 2
+        The order of the differences penalised: 2 penalises curvature (pulls towards a straight
+        line), 3 penalises change of curvature (pulls towards a parabola).
+    log : bool, default True
+        ``True``: graduate log qx, so the graduated rates stay positive (an age with a crude
+        rate of 0 gets weight 0). ``False``: graduate qx itself.
+
+    Returns
+    -------
+    Table
+        One row per age: ``age``, ``crude``, ``graduated``, ``residual`` (crude − graduated) and
+        ``weight`` (after rescaling).
+
+    Examples
+    --------
+    >>> g = sc.graduate(sc.makeham(range(30, 90)) * 1.1, h=100)
+    >>> g.columns.tolist()
+    ['age', 'crude', 'graduated', 'residual', 'weight']
     """
     if isinstance(crude, pd.DataFrame):
         q = qx(None, crude)
@@ -545,6 +1247,30 @@ def graduate(crude: Union[pd.Series, pd.DataFrame], weights: Optional[Sequence[f
 
 @dataclass
 class LeeCarterResult:
+    """A fitted Lee-Carter mortality model: the age pattern, the time index, its drift and the forecast.
+
+    :func:`lee_carter` returns one. The model is log m(x, t) = a_x + b_x·k_t.
+
+    Attributes
+    ----------
+    ax : pandas.Series
+        a_x: the average log rate at each age (indexed by age).
+    bx : pandas.Series
+        b_x: how strongly each age follows the time index (indexed by age; sums to 1).
+    kt : pandas.Series
+        k_t: the level of mortality in each fitted year (indexed by year; sums to 0).
+    drift : float
+        The average yearly change in k_t. Negative when mortality is improving.
+    drift_se : float
+        The standard error of the drift.
+    forecast : Table
+        The projection at the headline age: ``year``, ``kt``, ``rate@<age>``, ``lower95``,
+        ``upper95``.
+    explained : float
+        The share (0 to 1) of the variation in the log rates that the first component of the
+        singular value decomposition explains.
+    """
+
     ax: pd.Series
     bx: pd.Series
     kt: pd.Series
@@ -561,11 +1287,49 @@ class LeeCarterResult:
 @tool
 def lee_carter(df: pd.DataFrame, *, year: Optional[str] = None, age: Optional[str] = None, rate: Optional[str] = None,
                horizon: int = 10, headline_age: int = 65) -> LeeCarterResult:
-    """Lee–Carter on a long (year, age, qx or mx) file: SVD fit of log m = a_x + b_x k_t, random-walk-with-drift forecast.
+    """Fit the Lee-Carter mortality model to rates by year and age, and project mortality forward.
 
-    Constraints Σ b_x = 1, Σ k_t = 0. The forecast table gives the projected
-    rate at ``headline_age`` with a 95 % interval (drift uncertainty and
-    innovation variance), plus the implied annual improvement.
+    The model is log m(x, t) = a_x + b_x·k_t: a_x is the average log rate at age x, k_t the
+    level of mortality in year t, and b_x how strongly age x follows it. It is fitted by a
+    singular value decomposition (SVD) of the log rates, with the sum of b_x set to 1 and the
+    sum of k_t set to 0; k_t is then projected as a random walk with drift.
+
+    Parameters
+    ----------
+    df : DataFrame
+        Rates in long form: one row per year and age. Rates must be positive; an age with a gap
+        in any year is left out. At least 3 years and 2 ages are needed.
+    year : str, optional
+        Name of the calendar-year column. Left out, it is found by name: ``year``,
+        ``calendar_year``, ``cal_year``, ``period``, ``yr``.
+    age : str, optional
+        Name of the age column. Left out, it is found by name: ``age``, ``attained_age``, ``x``
+        and similar.
+    rate : str, optional
+        Name of the rate column: qx (the probability of dying within the year) or the central
+        rate mx. Left out, a qx column is found by name (``qx``, ``q_x``, ``mortality``,
+        ``mortality_rate``, ``death_rate``), failing that an mx column (``mx``, ``m_x``,
+        ``central_rate``, ``hazard``, ``mu``).
+    horizon : int, default 10
+        The number of years to project beyond the last year of the data.
+    headline_age : int, default 65
+        The age whose projected rate is tabulated. The nearest fitted age is used when this one
+        is not in the data.
+
+    Returns
+    -------
+    LeeCarterResult
+        ``ax``, ``bx`` (Series by age), ``kt`` (Series by year), ``drift`` and ``drift_se`` (the
+        yearly change in k_t and its standard error), ``explained`` (the share of the variation
+        the first SVD component explains) and ``forecast``, a Table with one row per projected
+        year: ``year``, ``kt``, ``rate@<age>`` (the projected rate at the headline age),
+        ``lower95`` and ``upper95`` (a 95 % interval from the uncertainty of the drift and the
+        year-to-year variation). The forecast's notes give the implied yearly improvement.
+
+    Raises
+    ------
+    ValueError
+        If fewer than 3 years or 2 ages have positive rates in every year.
     """
     y = infer(df, "year", year)
     a = infer(df, "age", age, exclude=[y])
@@ -612,14 +1376,70 @@ def lee_carter(df: pd.DataFrame, *, year: Optional[str] = None, age: Optional[st
     return LeeCarterResult(pd.Series(ax_, index=ages_i, name="ax"), pd.Series(bx_, index=ages_i, name="bx"), pd.Series(kt_, index=years.astype(int), name="kt"), drift, drift_se, t, explained)
 
 
+_EVENT_TOKENS = ("1", "true", "yes", "y", "dead", "died", "event", "claim")
+
+
+def _event_flag(v: Any, tokens: Tuple[str, ...] = _EVENT_TOKENS) -> int:
+    """1 when a cell says the event happened: the number 1 (1, 1.0, True) or one of the words."""
+    if isinstance(v, (bool, np.bool_)):
+        return int(v)
+    if isinstance(v, (int, float, np.integer, np.floating)):
+        return 1 if v == 1 else 0
+    return 1 if str(v).strip().lower() in tokens else 0
+
+
 # ── Kaplan–Meier ────────────────────────────────────────────────────────────
 
 @tool
 def kaplan_meier(df: pd.DataFrame, *, duration: Optional[str] = None, event: Optional[str] = None, by: Optional[str] = None) -> Table:
-    """Kaplan–Meier survival: time, at risk, events, censored, S(t), Greenwood SE and 95 % log-log bounds (optionally per group)."""
+    """Estimate a survival curve from observed durations, some of them cut short (the Kaplan-Meier estimator).
+
+    Each row is one life or policy: how long it was observed, and whether the observation ended
+    with the event (a death, a claim, a lapse) or was censored (still alive or in force when
+    observation stopped). The estimate of surviving beyond time t is the product, over the event
+    times up to t, of (1 − d/n), with d the events at that time and n the number still at risk
+    just before it. Censored rows count in n until they leave.
+
+    Parameters
+    ----------
+    df : DataFrame
+        One row per life or policy.
+    duration : str, optional
+        Name of the column of time observed, in any one unit (years, months, days). Left out, it
+        is found by name: ``duration``, ``time``, ``t``, ``survival_time``, ``policy_duration``,
+        ``tenure``.
+    event : str, optional
+        Name of the column saying whether the event happened. The values ``1``, ``true``,
+        ``yes``, ``y``, ``dead``, ``died``, ``event``, ``claim`` and ``lapsed`` (capitals
+        ignored) count as the event; anything else counts as censored. Left out, the column is
+        found by name: ``event``, ``status``, ``died``, ``death``, ``claimed``, ``lapsed``.
+    by : str, optional
+        Name of a column to split by: one curve per value.
+
+    Returns
+    -------
+    Table
+        One row per time at which an event happened (per value of ``by`` when given, in a first
+        column of that name), with the columns
+
+        - ``time``: the event time;
+        - ``at_risk``: the number still under observation just before it;
+        - ``events``: the number of events at that time;
+        - ``censored``: the number censored at exactly that time;
+        - ``S``: the estimated probability of surviving beyond that time;
+        - ``se``: the standard error of S (Greenwood's formula);
+        - ``lower95``, ``upper95``: 95 % confidence bounds for S, worked on the log(−log S)
+          scale so that they stay between 0 and 1.
+
+    Examples
+    --------
+    >>> d = pd.DataFrame({"time": [1, 2, 2, 3, 5, 8, 8, 9], "status": [1, 1, 0, 1, 0, 1, 1, 0]})
+    >>> sc.kaplan_meier(d)["S"].round(3).tolist()
+    [0.875, 0.75, 0.6, 0.2]
+    """
     d = infer(df, "duration", duration)
     e = infer(df, "event", event, exclude=[d])
-    work = pd.DataFrame({"t": pd.to_numeric(df[d], errors="coerce"), "e": df[e].map(lambda v: 1 if str(v).strip().lower() in ("1", "true", "yes", "y", "dead", "died", "event", "claim", "lapsed") else 0)})
+    work = pd.DataFrame({"t": pd.to_numeric(df[d], errors="coerce"), "e": df[e].map(lambda v: _event_flag(v, _EVENT_TOKENS + ("lapsed",)))})
     if by:
         work["g"] = df[by].values
     work = work.dropna(subset=["t"])
@@ -659,11 +1479,53 @@ def kaplan_meier(df: pd.DataFrame, *, duration: Optional[str] = None, event: Opt
 @tool
 def exposure(df: pd.DataFrame, start: str, end: str, *, birth: Optional[str] = None, age_col: Optional[str] = None, event: Optional[str] = None,
              by_year: bool = False, age_basis: str = "last") -> Table:
-    """Central exposure by age (and calendar year) in policy-years, from start / end dates, with deaths if ``event`` is given.
+    """Compute the central exposure to risk by age from policy start and end dates: the policy-years lived at each age, with the deaths.
 
-    Age is attained age from ``birth`` (or the entry ``age_col`` advanced
-    from ``start``); each policy's time at risk is split across the
-    integer ages (age last birthday) it passes through.
+    The time between each policy's start and end is cut at its birthdays, and each piece is
+    added to the whole age the life had then (age last birthday). With an ``event`` column, a
+    death is counted at the age at exit. Deaths over exposure is then a central rate of
+    mortality, which :func:`mx_to_qx` turns into qx.
+
+    Parameters
+    ----------
+    df : DataFrame
+        One row per policy or life.
+    start : str
+        Name of the column with the date observation starts (a date, or text pandas can read as
+        one).
+    end : str
+        Name of the column with the date observation ends: death, exit or the end of the study.
+        A row with a missing date, or whose end is not after its start, is left out.
+    birth : str, optional
+        Name of the date-of-birth column. Age at the start is then (start − birth) in days /
+        365.25.
+    age_col : str, optional
+        Name of the column of age at the start date (it may be fractional), used when ``birth``
+        is not given. Left out, it is found by name: ``age``, ``age_at_entry``, ``issue_age`` and
+        similar.
+    event : str, optional
+        Name of the column saying whether observation ended in death: ``1``, ``true``, ``yes``,
+        ``y``, ``dead``, ``died``, ``event`` and ``claim`` (capitals ignored) count as a death,
+        anything else does not. Left out, no deaths are counted.
+    by_year : bool, default False
+        ``True``: split the exposure by calendar year as well, adding a ``year`` column. Each
+        piece between two birthdays goes to the calendar year in which it starts.
+    age_basis : str, default "last"
+        The age definition. Only age last birthday is implemented, and the argument has no
+        effect.
+
+    Returns
+    -------
+    Table
+        One row per age (per age and year with ``by_year``): ``age``, ``year`` (with
+        ``by_year``), ``exposure`` (policy-years), ``deaths`` and ``crude_qx`` (deaths /
+        exposure, a central rate).
+
+    Examples
+    --------
+    >>> d = pd.DataFrame({"start": ["2020-01-01"], "end": ["2022-01-01"], "age": [40.5], "died": [1]})
+    >>> sc.exposure(d, "start", "end", event="died")["exposure"].round(2).tolist()
+    [0.5, 1.0, 0.5]
     """
     s = pd.to_datetime(df[start], errors="coerce")
     e = pd.to_datetime(df[end], errors="coerce")
@@ -673,7 +1535,7 @@ def exposure(df: pd.DataFrame, start: str, end: str, *, birth: Optional[str] = N
     else:
         a = infer(df, "age", age_col)
         age0 = pd.to_numeric(df[a], errors="coerce").astype(float)
-    ev = df[event].map(lambda v: 1 if str(v).strip().lower() in ("1", "true", "yes", "y", "dead", "died", "event", "claim") else 0) if event else pd.Series(0, index=df.index)
+    ev = df[event].map(_event_flag) if event else pd.Series(0, index=df.index)
     rows: Dict[Tuple[int, int], List[float]] = {}
     for i in df.index:
         if pd.isna(s[i]) or pd.isna(e[i]) or pd.isna(age0[i]) or e[i] <= s[i]:
@@ -707,13 +1569,46 @@ def exposure(df: pd.DataFrame, start: str, end: str, *, birth: Optional[str] = N
 
 @dataclass
 class BasicTermAssumptions:
-    """Scelo's illustrative BasicTerm assumptions (apps/web lifelibBasicTerm.ts DEFAULT_ASSUMPTIONS), plus the shock dials the SCR uses.
+    """Hold the assumptions of the BasicTerm projection: mortality, lapses, expenses, discounting, and the dials the solvency stresses turn.
 
-    ``mort_mult`` scales every qx, ``lapse_mult`` the annual lapse rate,
-    ``mass_lapse`` lapses that share of policies at once at the valuation
-    date, ``expense_mult`` scales both expenses, ``expense_inflation`` grows
-    the maintenance expense each year, ``cat_add`` adds to qx in the first
-    year (the CAT shock), ``premium_mult`` scales premiums.
+    The defaults are Scelo's ILLUSTRATIVE basis, the one Scelo IDE uses. They are not a priced
+    or published basis: replace them before relying on a figure. Change any of them by name, as
+    in ``BasicTermAssumptions(lapse_rate=0.08)``.
+
+    Parameters
+    ----------
+    mort_A : float, default 0.00022
+        Annual mortality is q(x) = A + B·c^x at age x, kept between 0 and 0.95. This is A.
+    mort_B : float, default 2.7e-06
+        B of that mortality law.
+    mort_c : float, default 1.124
+        c of that mortality law.
+    lapse_rate : float, default 0.05
+        The share of in-force policies that lapse each year (applied month by month).
+    expense_acq_pp : float, default 100.0
+        The acquisition expense per policy, paid once at issue (only by policies with no
+        duration yet).
+    expense_maint_pp_mth : float, default 5.0
+        The maintenance expense per in-force policy per month.
+    disc_rate : float, default 0.03
+        The annual effective discount rate for the present values.
+    pricing_loading : float, default 1.12
+        Used only when the model-point file has no premium column: the monthly premium is then
+        sum assured × q(age at entry)/12 × this loading.
+    mort_mult : float, default 1.0
+        Multiplies every mortality rate (1.15 is the +15 % mortality stress).
+    lapse_mult : float, default 1.0
+        Multiplies the annual lapse rate.
+    mass_lapse : float, default 0.0
+        The share of policies that lapse at once at the valuation date (0.4 is 40 %).
+    expense_mult : float, default 1.0
+        Multiplies both expenses.
+    expense_inflation : float, default 0.0
+        The yearly growth of the maintenance expense (0.01 is 1 % a year).
+    cat_add : float, default 0.0
+        Added to the annual mortality rate in the first 12 months (the catastrophe stress).
+    premium_mult : float, default 1.0
+        Multiplies every premium (2 doubles them).
     """
 
     mort_A: float = 0.00022
@@ -735,14 +1630,63 @@ class BasicTermAssumptions:
 
 @tool
 def basicterm(mp: pd.DataFrame, assumptions: Optional[BasicTermAssumptions] = None, *, max_months: int = 1200) -> Table:
-    """Monthly term-life projection of a model-point file (lifelib BasicTerm_ME semantics, pure numpy).
+    """Project a book of term-life policies month by month: premiums, claims, expenses and policies in force, with their present values.
 
-    Columns inferred: age_at_entry, sum_assured, policy_term, and optionally
-    sex, policy_count, duration_mth, premium_pp. Mortality is Makeham
-    q = clamp(A + B·cˣ, 0, 0.95) converted to monthly; level annual lapse;
-    acquisition expense once at issue, maintenance monthly; premiums default
-    to SA·q/12·loading when the file has none. Returns the aggregate monthly
-    cash flows with PVs and the break-even month in the notes.
+    It follows lifelib's BasicTerm_ME model, in plain numpy, on Scelo's ILLUSTRATIVE
+    assumptions. Each model point runs from its present duration to the end of its term. Every
+    month some policyholders die (their sum assured is paid as a claim), some of the others
+    lapse, and those in force pay a premium and cost a maintenance expense; a policy at issue
+    also costs an acquisition expense.
+
+    Parameters
+    ----------
+    mp : DataFrame
+        The model-point file: one row per policy, or per group of identical policies. Its
+        columns are found by name (capitals and punctuation ignored):
+
+        - age at entry (``age_at_entry``, ``age``, ``issue_age``): needed;
+        - sum assured per policy (``sum_assured``, ``sa``, ``face_amount``, ``benefit``,
+          ``sum_insured``): needed;
+        - policy term in years (``policy_term``, ``term``, ``term_years``): needed;
+        - number of policies the row stands for (``policy_count``, ``count``, ``n``,
+          ``policies``): 1 when there is no such column;
+        - months already in force (``duration_mth``, ``duration_months``, ``duration``,
+          ``dur_mth``, ``elapsed_mth``): 0 when there is no such column;
+        - monthly premium per policy (``premium_pp``, ``premium``, ``monthly_premium``,
+          ``prem``; a column whose name contains ``annual`` or ends in ``_pa`` is divided by
+          12). Without a premium column the premium is sum assured × q(age at entry)/12 ×
+          ``pricing_loading``.
+
+        A row with a missing or non-positive age, sum assured or term is dropped, and the notes
+        say how many were. A sex column is not used: mortality is the same for everyone.
+    assumptions : BasicTermAssumptions, optional
+        The basis. Left out: the illustrative defaults of :class:`BasicTermAssumptions`.
+    max_months : int, default 1200
+        The most months projected.
+
+    Returns
+    -------
+    Table
+        One row per month with the columns
+
+        - ``month``: 0 for the first month;
+        - ``premiums``, ``claims``, ``expenses``: the cash flows of the month, for the whole book;
+        - ``net_cf``: premiums − claims − expenses;
+        - ``discount``: the discount factor at ``disc_rate``;
+        - ``pv_net_cf``: net_cf × discount;
+        - ``inforce_policies``, ``inforce_sum_assured``: the policies and the sum assured in
+          force at the start of the month.
+
+        ``attrs`` holds ``pv`` (a dict of the present values of ``premiums``, ``claims``,
+        ``expenses`` and ``net``), ``break_even_month`` (the first month by which the running
+        total of undiscounted net cash flow is no longer negative, or ``None``), ``assumptions`` and
+        ``model_points`` (the rows used). The notes repeat the present values and the basis.
+
+    Examples
+    --------
+    >>> bt = sc.basicterm(sc.sample("lifelib-mp"))
+    >>> round(bt.attrs["pv"]["premiums"])
+    830657
     """
     return _basicterm_core(mp, assumptions or BasicTermAssumptions(), max_months)
 
@@ -840,7 +1784,13 @@ SII_LIFE_SHOCKS: Dict[str, float] = {
     "expense_inflation": 0.01,  # +1 % p.a. expense inflation
     "cat": 0.0015,            # +0.15 % absolute mortality in year 1
 }
-"""Solvency II standard-formula life underwriting shocks (Delegated Regulation, Arts. 137-143)."""
+"""The Solvency II standard-formula stresses for life underwriting risk that :func:`scr_life` applies (Delegated Regulation (EU) 2015/35, Articles 137 to 143).
+
+Keys: ``mortality`` (+15 % on every mortality rate), ``longevity`` (−20 % on every mortality rate),
+``lapse_up`` and ``lapse_down`` (+50 % and −50 % on the lapse rate), ``lapse_mass`` (40 % of policies
+lapse at once), ``expense`` (+10 % on expenses), ``expense_inflation`` (1 % a year more expense
+inflation) and ``cat`` (0.0015 added to mortality rates in the first year: the catastrophe stress).
+"""
 
 
 def _bel(mp: pd.DataFrame, asm: "BasicTermAssumptions", **kw: Any) -> float:
@@ -854,15 +1804,53 @@ def _bel(mp: pd.DataFrame, asm: "BasicTermAssumptions", **kw: Any) -> float:
 @tool
 def scr_life(mp: pd.DataFrame, assumptions: Optional[BasicTermAssumptions] = None, *, shocks: Optional[Dict[str, float]] = None,
              corr: Optional[pd.DataFrame] = None) -> Table:
-    """Solvency II standard-formula life underwriting SCR of a model-point file, on the BasicTerm projection.
+    """Compute the Solvency II standard-formula solvency capital requirement (SCR) for the life underwriting risk of a term-life book.
 
-    Each sub-risk re-runs the projection under its shock (mortality +15 %,
-    longevity −20 %, lapse up / down 50 % and a 40 % mass lapse (the worst
-    of the three counts), expenses +10 % with 1 % inflation, CAT +0.15 %
-    mortality in year 1) and takes the increase in the best-estimate
-    liability, floored at zero; the charges are aggregated with the
-    standard-formula life correlation matrix. Disability and revision are
-    not modelled for term business and enter as zero.
+    The SCR is the capital needed to withstand a loss expected once in 200 years. For each
+    sub-risk the BasicTerm projection (:func:`basicterm`) is run again under the prescribed
+    stress, and the capital charge is the rise in the best-estimate liability (BEL: the present
+    value of claims and expenses less that of premiums), never less than zero. The charges are
+    then combined with the standard-formula correlation matrix, SCR = √(vᵀ·ρ·v), which comes to
+    less than their sum: the difference is the diversification benefit.
+
+    The stresses (``SII_LIFE_SHOCKS``): mortality rates +15 %; longevity, mortality rates
+    −20 %; lapse, the worst of lapse rates +50 %, lapse rates −50 % and 40 % of policies lapsing
+    at once; expenses +10 % with 1 % a year more inflation; catastrophe, 0.0015 added to
+    mortality rates in the first year. Disability and revision risk do not arise on term
+    assurance and are 0. The projection basis is illustrative: replace the assumptions before
+    relying on the figure.
+
+    Parameters
+    ----------
+    mp : DataFrame
+        The model-point file, as :func:`basicterm` reads it.
+    assumptions : BasicTermAssumptions, optional
+        The basis before stress. Left out: the illustrative defaults.
+    shocks : dict, optional
+        Stresses to use in place of the standard ones, by key: ``mortality``, ``longevity``,
+        ``lapse_up``, ``lapse_down``, ``lapse_mass``, ``expense``, ``expense_inflation``,
+        ``cat``. A key left out keeps its standard value.
+    corr : DataFrame, optional
+        The correlation matrix between the sub-risks, with their names on rows and columns.
+        Left out: the Solvency II life matrix (``SII_LIFE_CORR``).
+
+    Returns
+    -------
+    Table
+        Indexed by sub-risk (``mortality``, ``longevity``, ``disability``, ``lapse``,
+        ``expense``, ``revision``, ``cat``), then the rows ``sum`` (the charges added up),
+        ``SCR`` and ``diversification`` (SCR − sum). Columns: ``charge`` (the capital charge),
+        ``marginal`` (the sub-risk's contribution to the SCR after diversification) and
+        ``share`` (that contribution as a share of the SCR).
+
+        ``attrs`` holds ``scr``, ``bel`` (before stress), ``charges`` (a dict), ``lapse`` (the
+        three lapse results, ``up``, ``down`` and ``mass``) and ``shocks`` (the stresses used).
+
+    Examples
+    --------
+    >>> s = sc.scr_life(sc.sample("lifelib-mp"))
+    >>> round(s.attrs["scr"])
+    687741
     """
     from ._audit import _ENABLED, enable_audit
     from .risk import SII_LIFE_CORR, aggregate_scr
@@ -909,13 +1897,59 @@ def scr_life(mp: pd.DataFrame, assumptions: Optional[BasicTermAssumptions] = Non
 
 @tool
 def csm(mp: pd.DataFrame, assumptions: Optional[BasicTermAssumptions] = None, *, ra: float = 0.0, ra_of: str = "claims") -> Table:
-    """IFRS 17 general-model CSM at initial recognition and its coverage-unit roll-forward, on the BasicTerm projection.
+    """Compute the IFRS 17 contractual service margin (CSM) of a term-life book when the contracts are first recognised, and release it over the years of cover.
 
-    Fulfilment cash flows = PV(claims + expenses) − PV(premiums) + RA, with RA
-    given as a fraction ``ra`` of PV claims (``ra_of="claims"``) or of PV
-    outflows. CSM₀ = max(−FCF, 0); a negative value is the loss component.
-    The CSM accretes at the projection's discount rate and is released in
-    proportion to coverage units (in-force sum assured) each year.
+    The CSM is the profit a group of insurance contracts is expected to earn, not yet
+    recognised: it is set up at the start, so that no profit is shown on day one, and released
+    to profit or loss as cover is given. Under the general measurement model (GMM), on the
+    BasicTerm projection (:func:`basicterm`):
+
+    - the fulfilment cash flows (FCF) are the present value of claims and expenses, less that
+      of premiums, plus the risk adjustment (RA) for non-financial risk;
+    - when the FCF are negative (the premiums more than cover the outgo), the CSM at the start
+      is −FCF. When they are positive the contracts are onerous: the CSM is 0 and the FCF are
+      the loss component, a loss recognised at once;
+    - each year a share of the CSM is released in proportion to the coverage units of the year
+      (the mean sum assured in force) over the discounted coverage units still to come, and
+      interest is added to the rest at the discount rate.
+
+    The bundled sample ``lifelib-mp`` is onerous on the illustrative basis (CSM 0, with a loss
+    component); the example below triples the premiums to show a CSM.
+
+    Parameters
+    ----------
+    mp : DataFrame
+        The model-point file, as :func:`basicterm` reads it.
+    assumptions : BasicTermAssumptions, optional
+        The basis. Left out: the illustrative defaults. Its ``disc_rate`` is the rate at which
+        the CSM earns interest.
+    ra : float, default 0.0
+        The risk adjustment, as a fraction of the amount ``ra_of`` names (0.05 is 5 %). 0 means
+        no risk adjustment.
+    ra_of : str, default "claims"
+        What ``ra`` is a fraction of:
+
+        - ``"claims"``: the present value of claims;
+        - ``"outflows"`` (any value other than ``"claims"``): the present value of claims and
+          expenses.
+
+    Returns
+    -------
+    Table
+        One row per year of cover with the columns ``year``, ``coverage_units`` (the mean sum
+        assured in force in the year), ``csm_open`` (the CSM at the start of the year),
+        ``release`` (the amount released to profit or loss), ``accretion`` (the interest added)
+        and ``csm_close`` (csm_open − release + accretion).
+
+        ``attrs`` holds ``csm0`` (the CSM at the start), ``loss_component``, ``ra`` (the risk
+        adjustment as an amount), ``pv`` (the present values of premiums, claims and expenses)
+        and ``fcf``. The first note states the CSM and how it was reached.
+
+    Examples
+    --------
+    >>> c = sc.csm(sc.sample("lifelib-mp"), sc.BasicTermAssumptions(premium_mult=3), ra=0.05)
+    >>> round(c.attrs["csm0"])
+    200698
     """
     asm = assumptions or BasicTermAssumptions()
     proj = _basicterm_core(mp, asm)

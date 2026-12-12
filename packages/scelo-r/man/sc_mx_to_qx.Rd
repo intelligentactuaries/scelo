@@ -10,14 +10,31 @@ sc_mx_to_qx(mx, assumption = "uniform")
 sc_qx_to_mx(qx, assumption = "uniform")
 }
 \arguments{
-\item{mx, qx}{Rates.}
+\item{mx, qx}{The rates to convert, as decimals (a number or a vector).}
 
-\item{assumption}{"uniform" or "constant".}
+\item{assumption}{How deaths are assumed to fall within the year of age:
+\itemize{
+\item \code{"uniform"} (the default): deaths spread evenly over the year
+(uniform distribution of deaths), q = m / (1 + m / 2) and
+m = q / (1 - q / 2).
+\item \code{"constant"} (any other value is treated the same way): a constant
+force of mortality over the year, q = 1 - exp(-m) and
+m = -log(1 - q).
+}}
 }
 \value{
-A numeric vector.
+A numeric vector of the converted rates. \code{sc_mx_to_qx()} keeps
+its result between 0 and 1.
 }
 \description{
-\code{sc_mx_to_qx()}: q = m / (1 + m/2) under uniform deaths, 1 - exp(-m) under
-a constant force; \code{sc_qx_to_mx()} the reverse.
+Convert between the two usual mortality rates at an age. The central
+death rate m_x is deaths divided by the average number alive over the
+year (what crude deaths / central exposure estimates); the initial rate
+q_x is the probability that a life alive at the start of the year dies
+within it (what a life table holds). \code{sc_mx_to_qx()} turns m_x into q_x
+and \code{sc_qx_to_mx()} goes the other way.
+}
+\examples{
+sc_mx_to_qx(0.02)
+sc_qx_to_mx(sc_mx_to_qx(0.02))
 }

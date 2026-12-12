@@ -7,29 +7,62 @@
 sc_factors(basis = NULL, df = NULL, ..., i = 0.04, n = NULL, ages = NULL)
 }
 \arguments{
-\item{basis}{A mortality basis (see \code{\link[=sc_qx]{sc_qx()}}).}
+\item{basis}{The mortality basis: \code{NULL} or \code{"makeham"} (the illustrative
+law), \code{"gompertz"}, a list of Gompertz-Makeham parameters \code{A}, \code{B}, \code{c},
+\code{multiplier}, a data frame with age and qx (or lx, or deaths and
+exposure) columns, a numeric vector of qx named by age, or a \code{scelo_qx}.
+\code{\link[=sc_qx]{sc_qx()}} describes each.}
 
-\item{df}{A data frame holding the basis, when \code{basis} is not the frame.}
+\item{df}{The data frame holding the rates when it is not passed as
+\code{basis} itself.}
 
-\item{...}{Passed to \code{\link[=sc_qx]{sc_qx()}}: column names (\code{age}, \code{qx_col}, \code{lx},
-\code{deaths}, \code{exposure_col}) and Makeham overrides (\code{A}, \code{B}, \code{c},
-\code{multiplier}).}
+\item{...}{Passed to \code{\link[=sc_qx]{sc_qx()}}: the column names \code{age}, \code{qx_col}, \code{lx},
+\code{deaths}, \code{exposure_col} when the columns are not found by name, and the
+Gompertz-Makeham overrides \code{A}, \code{B}, \code{c}, \code{multiplier}.}
 
-\item{i}{Annual effective interest rate.}
+\item{i}{The annual effective interest rate, as a fraction (0.04 is 4 \%).}
 
-\item{n}{Term in years (\code{NULL} for whole-life factors only).}
+\item{n}{A term in years. Left \code{NULL} (or 0): the whole-life factors
+only.}
 
-\item{ages}{\code{c(from, to)} age range.}
+\item{ages}{\code{c(from, to)}: the age range of the table, both ends
+included; \code{NA} leaves an end open.}
 }
 \value{
-A \code{scelo_table}, blank where x + n runs past the table.
+A \code{scelo_table}, one row per age, with the columns
+\itemize{
+\item \code{age};
+\item \code{äx}: the whole-life annuity-due, 1 a year paid in advance while the
+life survives, Nx / Dx;
+\item \code{ax}: the whole-life immediate annuity, 1 a year paid in arrears,
+äx - 1;
+\item \code{Ax}: the whole-life assurance, 1 paid at the end of the year of
+death, Mx / Dx;
+}
+
+and, when \code{n} is given (the column names carry the number, as in
+\code{äx:10}):
+\itemize{
+\item \code{äx:n}: the temporary annuity-due, at most n payments in advance,
+(Nx - Nx+n) / Dx;
+\item \verb{A¹x:n}: the term assurance, 1 at the end of the year of death if the
+life dies within n years, (Mx - Mx+n) / Dx;
+\item \code{nEx}: the pure endowment, 1 paid if the life survives n years,
+Dx+n / Dx;
+\item \code{Ax:n}: the endowment assurance, 1 on death within n years or on
+survival to the end of them, A¹x:n + nEx.
+}
+
+The term columns are blank (\code{NA}) where x + n runs past the last age of
+the basis.
 }
 \description{
-ax-due = Nx/Dx (annuity-due), ax = ax-due - 1, Ax = Mx/Dx (end-of-year
-benefit) and, with a term \code{n}, ax-due:n = (Nx - Nx+n)/Dx,
-A1x:n = (Mx - Mx+n)/Dx, nEx = Dx+n/Dx, Ax:n = A1x:n + nEx. The columns
-are named as actuaries write them: \code{äx}, \code{ax}, \code{Ax}, \code{äx:n}, \verb{A¹x:n},
-\code{nEx}, \code{Ax:n}.
+Computes annuity and assurance factors for every age in a mortality basis:
+the expected present value of 1 a year, or of a benefit of 1. Without a
+term it gives the whole-life factors; with a term \code{n} it adds the
+temporary annuity, the term assurance, the pure endowment and the
+endowment assurance. Payments are yearly and death benefits are paid at
+the end of the year of death.
 }
 \examples{
 f <- sc_factors(i = 0.04, n = 10)

@@ -7,27 +7,62 @@
 sc_basicterm(mp, assumptions = NULL, max_months = 1200)
 }
 \arguments{
-\item{mp}{A model-point file (see \code{\link[=sc_model_points]{sc_model_points()}}).}
+\item{mp}{The model-point file: one row per policy, or per group of
+identical policies. Its columns are found by name (capitals and
+punctuation ignored):
+\itemize{
+\item age at entry (\code{age_at_entry}, \code{age}, \code{issue_age}): needed;
+\item sum assured per policy (\code{sum_assured}, \code{sa}, \code{face_amount}, \code{benefit},
+\code{sum_insured}): needed;
+\item policy term in years (\code{policy_term}, \code{term}, \code{term_years}): needed;
+\item number of policies the row stands for (\code{policy_count}, \code{count}, \code{n},
+\code{policies}): 1 when there is no such column;
+\item months already in force (\code{duration_mth}, \code{duration_months},
+\code{duration}, \code{dur_mth}, \code{elapsed_mth}): 0 when there is no such column;
+\item monthly premium per policy (\code{premium_pp}, \code{premium},
+\code{monthly_premium}, \code{prem}; a column whose name contains \code{annual} or
+ends in \verb{_pa} is divided by 12). Without a premium column the premium
+is sum assured * q(age at entry) / 12 * \code{pricing_loading}.
+}
 
-\item{assumptions}{A list as from \code{\link[=sc_basicterm_assumptions]{sc_basicterm_assumptions()}}; missing
-entries take the defaults.}
+A row with a missing or non-positive age, sum assured or term is
+dropped, and the notes say how many were. A sex column is not used:
+mortality is the same for everyone.}
 
-\item{max_months}{Projection cap in months.}
+\item{assumptions}{The basis: a list as from \code{\link[=sc_basicterm_assumptions]{sc_basicterm_assumptions()}}
+(a list naming only some assumptions keeps the defaults for the rest;
+an unknown name is an error). Left \code{NULL}: the illustrative defaults.}
+
+\item{max_months}{The most months projected.}
 }
 \value{
-A \code{scelo_table}: month, premiums, claims, expenses, net_cf,
-discount, pv_net_cf.
+A \code{scelo_table}, one row per month, with the columns
+\itemize{
+\item \code{month}: 0 for the first month;
+\item \code{premiums}, \code{claims}, \code{expenses}: the cash flows of the month, for the
+whole book;
+\item \code{net_cf}: premiums - claims - expenses;
+\item \code{discount}: the discount factor at \code{disc_rate};
+\item \code{pv_net_cf}: net_cf * discount;
+\item \code{inforce_policies}, \code{inforce_sum_assured}: the policies and the sum
+assured in force at the start of the month.
+}
+
+Its attributes hold \code{pv} (a list of the present values of \code{premiums},
+\code{claims}, \code{expenses} and \code{net}), \code{break_even_month} (the first month by
+which the running total of undiscounted net cash flow is no longer
+negative, or \code{NA}), \code{assumptions} and \code{model_points} (the rows used).
+The notes repeat the present values and the basis.
 }
 \description{
-Monthly term-life projection of a model-point file with lifelib
-BasicTerm_ME semantics, in base R. Columns inferred: age_at_entry,
-sum_assured, policy_term, and optionally sex, policy_count,
-duration_mth, premium_pp. Mortality is Makeham q = clamp(A + B c^x, 0,
-0.95) converted to monthly; level annual lapse; acquisition expense once
-at issue, maintenance monthly; premiums default to SA q / 12 x loading
-when the file has none. Returns the aggregate monthly cash flows with
-PVs (attribute \code{pv}) and the break-even month (attribute
-\code{break_even_month}, also in the notes).
+Projects a book of term-life policies month by month: premiums, claims,
+expenses and policies in force, with their present values. It follows
+lifelib's BasicTerm_ME model, in base R, on Scelo's ILLUSTRATIVE
+assumptions. Each model point runs from its present duration to the end of
+its term. Every month some policyholders die (their sum assured is paid as
+a claim), some of the others lapse, and those in force pay a premium and
+cost a maintenance expense; a policy at issue also costs an acquisition
+expense.
 }
 \examples{
 bt <- sc_basicterm(sc_sample("lifelib-mp"))

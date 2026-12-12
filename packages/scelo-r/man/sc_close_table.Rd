@@ -7,15 +7,18 @@
 sc_close_table(q, omega = NULL)
 }
 \arguments{
-\item{q}{A named numeric vector of qx by age (unnamed: ages 0, 1, ...).}
+\item{q}{A numeric vector of qx named by age (unnamed: ages 0, 1, ...).}
 
-\item{omega}{The closing age.}
+\item{omega}{The limiting age: ages above it are dropped and the last age
+left is closed. Left \code{NULL}, the table is closed at the last age it
+has.}
 }
 \value{
-The closed vector.
+The vector, ending in qx = 1.
 }
 \description{
-Set qx = 1 at the last age (or at \code{omega}), truncating beyond it.
+Closes a mortality table: sets qx (the probability of dying within the
+year) to 1 at the last age, so that nobody survives beyond it.
 }
 \examples{
 sc_close_table(sc_makeham(60:120), omega = 110)

@@ -18,33 +18,59 @@ sc_assurance(
 )
 }
 \arguments{
-\item{x}{Age.}
+\item{x}{The age of the life. It must be an age in the basis.}
 
-\item{basis}{A mortality basis (see \code{\link[=sc_qx]{sc_qx()}}).}
+\item{basis}{The mortality basis: \code{NULL} or \code{"makeham"} (the illustrative
+law), \code{"gompertz"}, a list of Gompertz-Makeham parameters \code{A}, \code{B}, \code{c},
+\code{multiplier}, a data frame with age and qx (or lx, or deaths and
+exposure) columns, a numeric vector of qx named by age, or a \code{scelo_qx}.
+\code{\link[=sc_qx]{sc_qx()}} describes each.}
 
-\item{df}{A data frame holding the basis, when \code{basis} is not the frame.}
+\item{df}{The data frame holding the rates when it is not passed as
+\code{basis} itself.}
 
-\item{...}{Passed to \code{\link[=sc_qx]{sc_qx()}}: column names (\code{age}, \code{qx_col}, \code{lx},
-\code{deaths}, \code{exposure_col}) and Makeham overrides (\code{A}, \code{B}, \code{c},
-\code{multiplier}).}
+\item{...}{Passed to \code{\link[=sc_qx]{sc_qx()}}: the column names \code{age}, \code{qx_col}, \code{lx},
+\code{deaths}, \code{exposure_col} when the columns are not found by name, and the
+Gompertz-Makeham overrides \code{A}, \code{B}, \code{c}, \code{multiplier}.}
 
-\item{i}{Annual effective interest rate.}
+\item{i}{The annual effective interest rate, as a fraction (0.04 is 4 \%).}
 
-\item{n}{Term in years (\code{NULL} for whole-life factors only).}
+\item{n}{For \code{sc_annuity()}, the most yearly payments made; for
+\code{sc_assurance()}, the term in years. Left \code{NULL}: the whole of life.}
 
-\item{due}{Annuity-due (\code{TRUE}) or immediate.}
+\item{due}{\code{TRUE}: an annuity-due, paid in advance (\code{äx}, or \code{äx:n} with
+a term). \code{FALSE}: an immediate annuity, paid in arrears (ax = äx - 1, or
+with a term ax:n = äx:n - 1 + nEx).}
 
-\item{endowment}{Endowment assurance rather than term.}
+\item{endowment}{Used only with \code{n}. \code{FALSE}: the term assurance
+A¹x:n = (Mx - Mx+n) / Dx. \code{TRUE}: the endowment assurance
+Ax:n = A¹x:n + nEx, which also pays on survival.}
 }
 \value{
-A number.
+A number, the factor: multiply it by the yearly payment (or the
+sum assured) to get the expected present value. An error if age \code{x} is
+not in the basis.
 }
 \description{
-\code{sc_annuity()}: ax-due (\code{due = TRUE}) or ax at age x, temporary for \code{n}
-years if given. \code{sc_assurance()}: Ax (whole life), A1x:n (term, \code{n}
-given) or Ax:n (\code{endowment = TRUE}).
+\code{sc_annuity()} calculates one life annuity factor at age x: the expected
+present value of 1 a year paid while the life survives, as an annuity-due
+or an immediate annuity. \code{sc_assurance()} calculates one assurance factor
+at age x: the expected present value of a benefit of 1 paid on death, as a
+whole-life, term or endowment assurance.
+}
+\details{
+An annuity-due (\code{due = TRUE}) pays at the start of each year, the first
+payment now; an immediate annuity (\code{due = FALSE}) pays at the end of each
+year. With a term \code{n} the payments stop after n years (a temporary
+annuity); without one they continue for life.
+
+An assurance pays at the end of the year of death. Without a term it is a
+whole-life assurance; with a term \code{n} it is a term assurance (death within
+n years only) or, with \code{endowment = TRUE}, an endowment assurance (death
+within n years, or survival to the end of them).
 }
 \examples{
-sc_annuity(65, i = 0.04)
+sc_annuity(65, i = 0.04)                         # annuity-due for life
+sc_annuity(65, i = 0.04, n = 10, due = FALSE)    # immediate annuity for 10 years
 sc_assurance(40, i = 0.04, n = 20)
 }

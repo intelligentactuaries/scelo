@@ -1,8 +1,11 @@
 """Swarm: the client for Scelo's decision-support cockpit (apps/swarm).
 
-Scelo IDE starts the swarm with the app on loopback port 3010; the same
-server runs standalone with ``bun run dev:swarm``. This module talks to its
-HTTP API with nothing but the standard library:
+The swarm is a separate program, a local server that comes with Scelo IDE.
+It is not part of this library and is not started by it: open Scelo IDE and
+leave it open (it starts the swarm on loopback port 3010, or the next free
+port), or run ``bun run dev:swarm`` from a Scelo source checkout. Everything
+else in ``scelo`` works without it. This module talks to its HTTP API with
+nothing but the standard library:
 
 * ``council(scenario)``      convene the stratified professional council
                              (8 professions × 16 MBTI × 2) over a scenario,
@@ -17,7 +20,8 @@ HTTP API with nothing but the standard library:
                              :func:`scelo.wmtr` is the same engine).
 
 There is no authentication: the server trusts its loopback. Point
-``connect()`` (or ``SCELO_SWARM_URL``) elsewhere to use a remote swarm.
+``connect()`` (or ``SCELO_SWARM_URL``) elsewhere to use a swarm at another
+address. ``swarm_status()`` says whether one is answering.
 """
 
 from __future__ import annotations
@@ -25,6 +29,7 @@ from __future__ import annotations
 import json
 import os
 import time
+import warnings
 import urllib.error
 import urllib.request
 from dataclasses import dataclass, field
@@ -47,21 +52,108 @@ _BASE: Optional[str] = None
 
 
 class SwarmError(RuntimeError):
-    """The swarm could not be reached or returned an error."""
+    """Raised when the swarm cannot be reached, or when it answers with an error."""
 
 
-def connect(url: Optional[str] = None) -> str:
-    """Set (or reset) the swarm base URL; returns it. Default: $SCELO_SWARM_URL or http://127.0.0.1:3010."""
-    global _BASE
-    _BASE = (url or os.environ.get("SCELO_SWARM_URL") or _DEFAULT_URL).rstrip("/")
+_EXPLICIT = False  # the address was given (connect(url) or SCELO_SWARM_URL): never look elsewhere
+
+
+def _not_running(url: str, detail: Any = None) -> str:
+    """What to tell someone whose swarm call found nothing listening."""
+    return (
+        f"cannot reach the swarm at {url}" + (f" ({detail})" if detail else "") + ". "
+        "The swarm is a separate program that must be running before council, society, augment, intervene, justify and swarm_wmtr can work; "
+        "nothing else in scelo needs it. Open Scelo IDE and leave it open (it starts the swarm on http://127.0.0.1:3010, or the next free port), "
+        "then run this again. If your swarm is at another address, give it with sc.connect(\"http://host:port\") or the SCELO_SWARM_URL "
+        "environment variable. From a Scelo source checkout, `bun run dev:swarm` starts it too."
+    )
+
+
+def _alive(url: str, timeout: float = 1.5) -> bool:
+    """Is a swarm answering at ``url``? Never raises."""
+    try:
+        with urllib.request.urlopen(url + "/api/health", timeout=timeout) as resp:
+            return bool(json.loads(resp.read().decode() or "{}").get("ok"))
+    except Exception:
+        return False
+
+
+def _discover() -> Optional[str]:
+    """Scelo IDE takes the next free port when 3010 is busy: look a few ports up for a swarm that answers."""
+    for port in range(3011, 3016):
+        url = f"http://127.0.0.1:{port}"
+        if _alive(url, timeout=0.4):
+            return url
+    return None
+
+
+def connect(url: Optional[str] = None, *, check: bool = True) -> str:
+    """Choose which swarm the swarm functions talk to, and check that it answers.
+
+    This does not start a swarm. The swarm is a separate program that comes
+    with Scelo IDE: open Scelo IDE and leave it open, and it is running.
+    You only need ``connect`` when the swarm is not at the usual address.
+
+    Parameters
+    ----------
+    url : str, optional
+        The swarm's address, for example ``"http://127.0.0.1:3011"``. Left
+        out, the address in the ``SCELO_SWARM_URL`` environment variable is
+        used, and failing that ``http://127.0.0.1:3010``, where Scelo IDE
+        starts it. With neither given, the next five ports are also tried,
+        because Scelo IDE moves up one when 3010 is taken.
+    check : bool, default True
+        Ask the address whether a swarm is there, and warn when nothing
+        answers. ``False`` only records the address.
+
+    Returns
+    -------
+    str
+        The address now in use, without a trailing slash.
+
+    Examples
+    --------
+    >>> sc.connect()                           # the swarm Scelo IDE started
+    >>> sc.connect("http://127.0.0.1:3011")    # a swarm somewhere else
+    """
+    global _BASE, _EXPLICIT
+    env = os.environ.get("SCELO_SWARM_URL")
+    _EXPLICIT = bool(url or env)
+    _BASE = (url or env or _DEFAULT_URL).rstrip("/")
+    if check and not _alive(_BASE):
+        found = None if _EXPLICIT else _discover()
+        if found:
+            _BASE = found
+        else:
+            warnings.warn(_not_running(_BASE), stacklevel=2)
     return _BASE
 
 
 def swarm_url() -> str:
-    return _BASE or connect()
+    """Return the address the swarm functions are using (see ``connect``).
+
+    Returns
+    -------
+    str
+        The address set with ``connect``, or in ``SCELO_SWARM_URL``, or the
+        default ``http://127.0.0.1:3010``.
+    """
+    return _BASE or connect(check=False)
 
 
-def _request(method: str, path: str, body: Any = None, timeout: float = 30.0) -> Any:
+def _unreachable(e: Exception) -> SwarmError:
+    """Nothing answered: look for the IDE's swarm on the next ports once, else say plainly what is needed."""
+    global _BASE
+    url = swarm_url()
+    if not _EXPLICIT:
+        found = _discover()
+        if found:
+            _BASE = found
+            return SwarmError("")  # the caller retries on the address found
+    return SwarmError(_not_running(url, e))
+
+
+def _request(method: str, path: str, body: Any = None, timeout: float = 30.0, _retry: bool = True) -> Any:
     url = swarm_url() + path
     data = json.dumps(body).encode() if body is not None else None
     req = urllib.request.Request(url, data=data, method=method, headers={"content-type": "application/json", "accept": "application/json"})
@@ -75,19 +167,29 @@ def _request(method: str, path: str, body: Any = None, timeout: float = 30.0) ->
             msg = str(e)
         raise SwarmError(f"{method} {path} → {e.code}: {msg}") from None
     except (urllib.error.URLError, OSError) as e:
-        raise SwarmError(f"cannot reach the swarm at {swarm_url()} ({e}). Start Scelo IDE (it bundles the swarm) or run `bun run dev:swarm`, or connect(url).") from None
+        err = _unreachable(e)
+        if _retry and not str(err):
+            return _request(method, path, body, timeout, _retry=False)
+        raise (err if str(err) else SwarmError(_not_running(swarm_url(), e))) from None
     return json.loads(raw.decode()) if raw else None
 
 
 def _sse(method: str, path: str, body: Any, timeout: float) -> Iterator[Dict[str, Any]]:
-    url = swarm_url() + path
-    req = urllib.request.Request(url, data=json.dumps(body).encode(), method=method, headers={"content-type": "application/json", "accept": "text/event-stream"})
-    try:
-        resp = urllib.request.urlopen(req, timeout=timeout)
-    except urllib.error.HTTPError as e:
-        raise SwarmError(f"{method} {path} → {e.code}: {e.read().decode(errors='replace')[:300]}") from None
-    except (urllib.error.URLError, OSError) as e:
-        raise SwarmError(f"cannot reach the swarm at {swarm_url()} ({e})") from None
+    data = json.dumps(body).encode()
+    resp = None
+    for attempt in (1, 2):
+        req = urllib.request.Request(swarm_url() + path, data=data, method=method, headers={"content-type": "application/json", "accept": "text/event-stream"})
+        try:
+            resp = urllib.request.urlopen(req, timeout=timeout)
+            break
+        except urllib.error.HTTPError as e:
+            raise SwarmError(f"{method} {path} → {e.code}: {e.read().decode(errors='replace')[:300]}") from None
+        except (urllib.error.URLError, OSError) as e:
+            err = _unreachable(e)
+            if attempt == 1 and not str(err):
+                continue
+            raise (err if str(err) else SwarmError(_not_running(swarm_url(), e))) from None
+    assert resp is not None
     with resp:
         for line in resp:
             s = line.decode("utf-8", errors="replace").strip()
@@ -102,7 +204,24 @@ def _sse(method: str, path: str, body: Any, timeout: float) -> Iterator[Dict[str
 
 
 def swarm_status() -> Dict[str, Any]:
-    """Health + configured providers of the swarm at :func:`swarm_url`."""
+    """Check that the swarm is running and list the AI model providers it can use.
+
+    Run this first when a swarm function fails: it either answers or tells
+    you what to start.
+
+    Returns
+    -------
+    dict
+        ``url`` (the address asked), ``ok`` (``True`` when the swarm
+        answered its health check) and ``providers`` (the model providers
+        the swarm has configured, as the swarm reports them).
+
+    Raises
+    ------
+    SwarmError
+        When nothing answers at the address. The message says how to start
+        the swarm.
+    """
     health = _request("GET", "/api/health", timeout=5)
     providers = _request("GET", "/api/providers", timeout=5)
     return {"url": swarm_url(), "ok": bool(health and health.get("ok")), "providers": providers}
@@ -112,7 +231,31 @@ def swarm_status() -> Dict[str, Any]:
 
 @dataclass
 class CouncilResult:
-    """A completed council run: the synthesis table, the interventions, the per-agent votes and the raw run."""
+    """The result of a council run: what the council concluded, how each agent voted and what it proposes.
+
+    Attributes
+    ----------
+    run_id : str
+        The run's id on the swarm. Pass it to ``intervene``, ``justify`` or
+        ``council_run``.
+    summary : Table
+        Two columns, ``measure`` and ``value``: trust (share of agents in
+        support), distrust (opposed), uncertain (abstained), the consensus
+        score, the number of agents, then the risks and the captures
+        (benefits) most often named, with how many agents named each.
+    votes : DataFrame
+        One row per agent: ``agent`` (its id), ``profession``, ``mbti``
+        (its Myers-Briggs personality type), ``gender``, ``stance``,
+        ``confidence``, ``key_risk`` and ``intervention`` (the model
+        parameter it would change).
+    interventions : DataFrame
+        The changes the council proposes, grouped: ``param``, ``direction``,
+        ``magnitude``, ``count`` (agents proposing it) and ``rationale``.
+    run : dict
+        Everything the swarm returned, unprocessed.
+    trust : float
+        The share of agents in support, as a percentage (a property).
+    """
 
     run_id: str
     summary: Table
@@ -161,11 +304,63 @@ def _synth(run: Dict[str, Any]) -> CouncilResult:
 def council(scenario: str, *, subset: int = 32, society: int = 0, wait: bool = True, timeout: Optional[float] = None, poll: float = 2.0,
             jurisdiction: str = "ZA", canon: Optional[str] = None, fresh: bool = False, wmtr: bool = True, justify_all: bool = False,
             provider: Optional[str] = None) -> Union[CouncilResult, str]:
-    """Convene the council on a scenario; returns the :class:`CouncilResult` (or the run id when ``wait=False``).
+    """Ask a panel of AI agents, each with a profession and a personality, to judge a scenario, and summarise their votes.
 
-    ``subset`` = number of agents (stratified across the 8 professions; ≤ 256);
-    ``society`` = size of the sentiment society to poll as well (0 skips it).
-    The run takes minutes with a cloud provider and longer on a local model.
+    The full council is 256 agents: 8 professions (finance, investor,
+    accountant, actuary, psychologist, conspiracy theorist, lawyer, social
+    media influencer) by 16 Myers-Briggs personality types (MBTI) by 2
+    genders. Each reads the scenario, with the W(M, T, R) survival forecast
+    for it as evidence, and returns a stance, a confidence, the main risk it
+    sees and a change it would make. Needs a running swarm (see
+    ``connect``). A run takes minutes with a cloud model and longer with a
+    local one.
+
+    Parameters
+    ----------
+    scenario : str
+        The decision or situation to judge, in plain words, for example
+        ``"raise the guarantee fee to 80bps"``.
+    subset : int, default 32
+        How many agents to convene, from 1 to 256, drawn evenly across the
+        professions.
+    society : int, default 0
+        Also poll a simulated public of this many people for sentiment.
+        0 skips it.
+    wait : bool, default True
+        ``True`` waits for the run to finish and returns the result.
+        ``False`` returns the run id at once; collect it later with
+        ``council_run``.
+    timeout : float, optional
+        Seconds to wait before giving up. Left out, between 5 and 45
+        minutes depending on ``subset`` and ``society``.
+    poll : float, default 2.0
+        Seconds between checks on the run while waiting.
+    jurisdiction : str, default "ZA"
+        The legal jurisdiction the agents reason under, as a country code.
+    canon : str, optional
+        Extra reference text for the agents to treat as given.
+    fresh : bool, default False
+        ``True`` ignores the swarm's cached answers and asks the models
+        again.
+    wmtr : bool, default True
+        Give the agents the W(M, T, R) forecast as evidence.
+    justify_all : bool, default False
+        Have every agent write a cited justification during the run (slow).
+        Otherwise ask for one afterwards with ``justify``.
+    provider : str, optional
+        The model provider to use for the whole run, one of those listed by
+        ``swarm_status()["providers"]``. Left out, the swarm's own setting.
+
+    Returns
+    -------
+    CouncilResult or str
+        The result (``.summary``, ``.votes``, ``.interventions``,
+        ``.run_id``, ``.trust``), or the run id when ``wait=False``.
+
+    Examples
+    --------
+    >>> c = sc.council("raise the guarantee fee to 80bps", subset=32)
+    >>> c.summary
     """
     subset = max(1, min(int(subset), COUNCIL_SIZE))
     body: Dict[str, Any] = {"scenario": scenario, "subset": subset, "societySize": int(society), "fresh": fresh, "legalJurisdiction": jurisdiction,
@@ -193,14 +388,64 @@ def council(scenario: str, *, subset: int = 32, society: int = 0, wait: bool = T
 
 
 def council_run(run_id: str) -> CouncilResult:
-    """Fetch a (completed) council run by id."""
+    """Fetch the result of a council run by its id, for example one started with ``council(..., wait=False)``.
+
+    Parameters
+    ----------
+    run_id : str
+        The id ``council`` returned, or ``CouncilResult.run_id``.
+
+    Returns
+    -------
+    CouncilResult
+        The run as the swarm holds it now. A run that has not finished has
+        an empty summary.
+    """
     run = _request("GET", f"/api/run/{run_id}", timeout=30)
     return _synth(run)
 
 
 def intervene(run_id: str, param: str, direction: str = "increase", magnitude: str = "small", rationale: str = "", *, recouncil: bool = True,
               subset: Optional[int] = None, wait: bool = True) -> Union[CouncilResult, Dict[str, Any], str]:
-    """Apply a WMTR intervention to a run: re-run the forecast and (by default) reconvene the council on it."""
+    """Change one assumption of a council run's forecast, re-run the forecast and ask the council again.
+
+    This is how to test a change the council proposed (``c.interventions``)
+    or one of your own: the W(M, T, R) forecast behind the run is
+    recomputed with the parameter moved, and the council reconvenes on it.
+
+    Parameters
+    ----------
+    run_id : str
+        The run to change (``CouncilResult.run_id``).
+    param : str
+        The forecast parameter to move. One of ``sc.INTERVENTION_PARAMS``:
+        ``alphaM``, ``alphaT``, ``alphaR`` (how much material, temporal and
+        relational capital count), ``wF``, ``wRel``, ``wS`` (the weights
+        inside relational capital), ``pProduction``, ``pFamily``,
+        ``pReligion``, ``pSpatial``, ``pLeisure`` (shares of time),
+        ``initFamily``, ``initReligion`` (starting levels), or ``shock``
+        (the shock environment).
+    direction : {"increase", "decrease"}, default "increase"
+        Which way to move it.
+    magnitude : {"small", "large"}, default "small"
+        The size of the move: small is 0.07, large 0.20. For ``shock`` the
+        environment moves one step (mild, moderate, severe).
+    rationale : str, default ""
+        Why, in your words. Kept with the run.
+    recouncil : bool, default True
+        ``True`` reconvenes the council on the changed forecast. ``False``
+        only re-runs the forecast.
+    subset : int, optional
+        How many agents to reconvene. Left out, as many as the original run.
+    wait : bool, default True
+        ``True`` waits for the new run. ``False`` returns its id at once.
+
+    Returns
+    -------
+    CouncilResult, dict or str
+        The new run's result; the new forecast as a dict when
+        ``recouncil=False``; the new run id when ``wait=False``.
+    """
     body: Dict[str, Any] = {"intervention": {"param": param, "direction": direction, "magnitude": magnitude, "rationale": rationale}, "recouncil": recouncil}
     if subset:
         body["subset"] = subset
@@ -220,14 +465,48 @@ def intervene(run_id: str, param: str, direction: str = "increase", magnitude: s
 
 
 def justify(run_id: str, agent: str, *, fresh: bool = False, jurisdiction: str = "ZA") -> Dict[str, Any]:
-    """An agent's (or ``group:<Profession>``'s) cited justification of its vote."""
+    """Ask one council agent, or one profession as a group, to explain its vote with citations.
+
+    Parameters
+    ----------
+    run_id : str
+        The council run (``CouncilResult.run_id``).
+    agent : str
+        An agent id from ``CouncilResult.votes["agent"]``, for example
+        ``"agent_017"``, or ``"group:<Profession>"`` for a whole profession,
+        for example ``"group:Actuary"`` (the professions are in
+        ``sc.PROFESSIONS``).
+    fresh : bool, default False
+        ``True`` ignores a cached justification and asks the model again.
+    jurisdiction : str, default "ZA"
+        The legal jurisdiction to cite under, as a country code.
+
+    Returns
+    -------
+    dict
+        The justification as the swarm returns it: the reasoning and the
+        sources cited.
+    """
     if agent.startswith("group:"):
         return _request("POST", f"/api/run/{run_id}/group/{agent[6:]}/justify", {"fresh": fresh, "legalJurisdiction": jurisdiction}, timeout=300)
     return _request("POST", f"/api/run/{run_id}/agents/{agent}/justify", {"fresh": fresh, "legalJurisdiction": jurisdiction}, timeout=300)
 
 
 def chat_log(since: Optional[int] = None, limit: int = 500) -> pd.DataFrame:
-    """The swarm's audit transcript (every LLM exchange), newest-last."""
+    """List every exchange the swarm has had with a language model, oldest first: its audit transcript.
+
+    Parameters
+    ----------
+    since : int, optional
+        Only entries after this time, as a timestamp in milliseconds.
+    limit : int, default 500
+        The most entries to return.
+
+    Returns
+    -------
+    DataFrame
+        One row per exchange, with the fields the swarm records for it.
+    """
     q = f"?limit={int(limit)}" + (f"&since={int(since)}" if since else "")
     resp = _request("GET", f"/api/chat-log{q}", timeout=30)
     return pd.DataFrame(resp.get("entries", []))
@@ -236,7 +515,28 @@ def chat_log(since: Optional[int] = None, limit: int = 500) -> pd.DataFrame:
 # ── WMTR on the server ────────────────────────────────────────────────────
 
 def swarm_wmtr(scenario: str, **overrides: Any) -> Dict[str, Any]:
-    """Run the WMTR forecast on the swarm server (its scenario heuristic); returns the payload with config, result and the evidence block."""
+    """Run the W(M, T, R) survival forecast for a scenario on the swarm server, not in this library.
+
+    The local ``sc.wmtr`` is the same engine and needs no swarm; use this
+    one to see exactly what the swarm's agents are shown as evidence.
+
+    Parameters
+    ----------
+    scenario : str
+        The situation to forecast, in plain words. The server reads its
+        settings from the wording, as ``sc.wmtr`` does.
+    **overrides
+        Forecast parameters to force in place of what the wording implies,
+        by the engine's own parameter names. Passed to the server as given.
+
+    Returns
+    -------
+    dict
+        The server's reply: ``config`` (the parameters used), ``result``
+        (the forecast: mean and percentile paths of W, the share of paths
+        ending in each outcome, the dominant outcome), ``evidence`` (the
+        text given to the council), ``dominantOutcome`` and ``driver``.
+    """
     return _request("POST", "/api/wmtr", {"scenario": scenario, "overrides": overrides}, timeout=120)
 
 
@@ -244,11 +544,52 @@ def swarm_wmtr(scenario: str, **overrides: Any) -> Dict[str, Any]:
 
 def society(scenario: str, *, size: int = 200, seed: Optional[int] = None, drugs: Optional[Sequence[str]] = None, population: Optional[int] = None,
             concurrency: Optional[int] = None, fresh: bool = False, timeout: float = 3600.0, progress: bool = False) -> Table:
-    """Simulate a population's response to a scenario: one row per agent (25 columns) plus the macro roll-up in ``attrs``.
+    """Simulate how a population of AI-played people responds to a scenario, one row per person, with the totals scaled up.
 
-    ``size`` 20 … 2000 agents; send the echoed ``seed`` back to reproduce a
-    run exactly. Failed agents are flagged in ``sim_status`` and excluded
-    from the macro figures (``attrs["macro"]``, with ``attrs["provenance"]``).
+    Each simulated person has an age, sex, health and work situation
+    anchored to South African statistics, and reports what the scenario
+    does to their behaviour, health and money. The answers are added up
+    and scaled to the whole population. Needs a running swarm (see
+    ``connect``).
+
+    Parameters
+    ----------
+    scenario : str
+        The event to simulate, in plain words, for example
+        ``"a 3-month fuel shortage"``.
+    size : int, default 200
+        How many people to simulate, from 20 to 2000.
+    seed : int, optional
+        The random seed. Left out, the swarm picks one and reports it; send
+        it back to reproduce the run exactly.
+    drugs : list of str, optional
+        Drug names to pass to the simulation.
+    population : int, optional
+        The real population the totals are scaled to. Left out, the
+        swarm's default (South Africa's).
+    concurrency : int, optional
+        How many people to simulate at once. Left out, the swarm decides.
+    fresh : bool, default False
+        ``True`` ignores cached answers and asks the models again.
+    timeout : float, default 3600.0
+        Seconds to wait for the whole simulation.
+    progress : bool, default False
+        Print a running count of people done.
+
+    Returns
+    -------
+    Table
+        One row per simulated person (about 25 columns, with ``sim_status``
+        marking anyone whose simulation failed). The notes give the
+        scaled-up totals: workdays lost, the drag on gross domestic product
+        (GDP), hospital admissions, excess deaths and insurer claims.
+        ``attrs["macro"]`` holds those totals, ``attrs["provenance"]`` how
+        each was derived, ``attrs["seed"]`` the seed. People whose
+        simulation failed are left out of every total.
+
+    Examples
+    --------
+    >>> soc = sc.society("a 3-month fuel shortage", size=200)
     """
     body: Dict[str, Any] = {"scenario": scenario, "sampleSize": int(size), "fresh": fresh, "stream": True}
     if seed is not None:
@@ -287,7 +628,39 @@ def society(scenario: str, *, size: int = 200, seed: Optional[int] = None, drugs
 
 def augment(df: pd.DataFrame, scenario: str, *, sample_size: int = 400, seed: Optional[int] = None, drugs: Optional[Sequence[str]] = None,
             fresh: bool = False, timeout: float = 3600.0) -> Table:
-    """Attach simulated outcome columns (sim_*) to your own rows by age / sex / comorbidity bucket from a reference cohort."""
+    """Add simulated outcome columns to your own rows, matching each row to simulated people of the same age, sex and health.
+
+    A reference group of people is simulated under the scenario (as
+    ``society`` does). Each of your rows then receives the typical outcomes
+    of the simulated people in its bucket: ten-year age band, sex and
+    comorbidity (existing illness). A row that states none of these gets
+    the whole group's figures. Needs a running swarm (see ``connect``).
+
+    Parameters
+    ----------
+    df : DataFrame
+        Your rows, at most 100,000. Columns for age, sex and comorbidity
+        are used when present.
+    scenario : str
+        The event to simulate, in plain words.
+    sample_size : int, default 400
+        How many people to simulate as the reference group.
+    seed : int, optional
+        The random seed; send back the one reported to reproduce the run.
+    drugs : list of str, optional
+        Drug names to pass to the simulation.
+    fresh : bool, default False
+        ``True`` ignores cached answers and asks the models again.
+    timeout : float, default 3600.0
+        Seconds to wait.
+
+    Returns
+    -------
+    Table
+        Your rows with ``sim_*`` columns added. ``sim_bucket_match`` says
+        how closely each row was matched (the exact bucket, or a coarser
+        one when the exact bucket was empty).
+    """
     if len(df) > 100_000:
         raise ValueError("augment is capped at 100,000 rows (the IDE's limit)")
     body: Dict[str, Any] = {"scenario": scenario, "rows": json.loads(df.to_json(orient="records")), "sampleSize": int(sample_size), "fresh": fresh, "stream": True}

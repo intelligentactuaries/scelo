@@ -9,16 +9,24 @@ sc_export(table, path, ...)
 \arguments{
 \item{table}{A data frame or \code{scelo_table}.}
 
-\item{path}{Destination.}
+\item{path}{Where to write it. The extension decides the format:
+\itemize{
+\item \code{.csv}, \code{.txt}: comma-separated text; \code{.tsv}: tab-separated text.
+\item \code{.rds}: the R object itself, Scelo attributes included.
+\item \code{.json}: an array of row objects (needs the jsonlite package).
+\item \code{.md}: a Markdown table; \code{.html}, \code{.htm}: an HTML page. For a
+\code{scelo_table} these two also carry the title, basis, notes and
+provenance line. The text formats above hold the values only.
+}}
 
-\item{...}{Passed to the writer.}
+\item{...}{Passed to the writer (see \code{\link[=sc_save]{sc_save()}}).}
 }
 \value{
 The path, invisibly.
 }
 \description{
-Write a table by extension (\code{.csv} \code{.tsv} \code{.rds} \code{.json} \code{.md} \code{.html});
-notes and provenance go with \code{.md} / \code{.html}. The same as \code{\link[=sc_save]{sc_save()}}.
+Writes one table to a file, in the format its extension names (the same
+as \code{\link[=sc_save]{sc_save()}}).
 }
 \examples{
 p <- sc_export(sc_hard(data.frame(x = 1:3)), file.path(tempdir(), "x.csv"))

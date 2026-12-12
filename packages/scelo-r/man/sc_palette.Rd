@@ -7,11 +7,16 @@
 sc_palette()
 }
 \value{
-A named list.
+A named list: \code{surface} (background), \code{ink} and \code{ink_2} (text),
+\code{grid}, \code{axis}, \code{muted} (a de-emphasised series), \code{series} (five
+colours for different series, in the order to use them; only the first
+three are safely told apart by every reader), \code{series_dark} (the same
+for dark backgrounds), \code{sequential} (one colour in five steps, light to
+dark, for ordered data) and \code{diverging} (low, middle, high).
 }
 \description{
-Surface, ink tokens, the validated categorical series order (first three
-pass all-pairs), the one-hue sequential ramp and the diverging pair.
+Returns the colours the scelo charts use, for figures of your own that
+must sit beside them.
 }
 \examples{
 sc_palette()$series

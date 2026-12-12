@@ -7,22 +7,33 @@
 sc_reserve(df, n_boot = 1000, seed = 42, ...)
 }
 \arguments{
-\item{df}{A long claims data frame or a triangle.}
+\item{df}{A long claims data frame, one row per amount (columns inferred
+as in \code{\link[=sc_triangle]{sc_triangle()}}), or a triangle.}
 
-\item{n_boot}{Bootstrap simulations.}
+\item{n_boot}{Number of bootstrap simulations.}
 
-\item{seed}{Seed for the bootstrap.}
+\item{seed}{Seed of the bootstrap; \code{NULL} continues the session's random
+stream.}
 
-\item{...}{Passed to \code{\link[=sc_triangle]{sc_triangle()}} (\code{origin}, \code{dev}, \code{value}, \code{payment}, ...).}
+\item{...}{Passed to \code{\link[=sc_triangle]{sc_triangle()}} when \code{df} is a claims file: \code{origin},
+\code{dev}, \code{value}, \code{payment}, \code{cumulative}, \code{incremental_input}.}
 }
 \value{
-A \code{scelo_table} with one row per method: method, latest, ultimate,
-ibnr, se, cv, p95, p99.
+A \code{scelo_table} with one row per method (\code{chain-ladder}, \code{mack},
+\code{bornhuetter-ferguson}, \code{bootstrap}): \code{method}, \code{latest}, \code{ultimate},
+\code{ibnr}, \code{se} and \code{cv} (standard error and coefficient of variation of
+the reserve; Mack and bootstrap only) and \code{p95} / \code{p99} (quantiles of
+the bootstrap reserve). The notes give the Mack ±1.96 × SE interval. The
+full results and the triangle are in \code{attr(, "results")} under
+\code{chain_ladder}, \code{mack}, \code{bf}, \code{bootstrap} and \code{triangle}.
 }
 \description{
-From a claims file (or a triangle) to chain ladder, Mack, Bornhuetter–Ferguson
-(seeded with the chain-ladder ultimates) and the ODP bootstrap side by
-side. The individual results are kept in \code{attr(, "results")}.
+Runs the four reserving methods on a claims file (or a triangle) and sets
+their answers side by side. Builds the triangle with \code{\link[=sc_triangle]{sc_triangle()}}, then
+runs \code{\link[=sc_chain_ladder]{sc_chain_ladder()}}, \code{\link[=sc_mack]{sc_mack()}}, \code{\link[=sc_bf]{sc_bf()}} (Bornhuetter-Ferguson,
+seeded with the chain-ladder ultimates) and \code{\link[=sc_bootstrap]{sc_bootstrap()}}
+(over-dispersed Poisson) with their defaults. IBNR (incurred but not
+reported) is ultimate − latest.
 }
 \examples{
 sc_reserve(sc_sample("claims"), n_boot = 200)

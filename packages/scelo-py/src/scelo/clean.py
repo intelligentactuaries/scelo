@@ -18,10 +18,11 @@ result is a :class:`scelo.Table` whose notes list what was done.
 
 from __future__ import annotations
 
+import difflib
 import json
 import re
 from datetime import date, datetime
-from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence, Set, Tuple, Union
+from typing import Any, Callable, Dict, Iterable, List, Mapping, Optional, Sequence, Set, Tuple, Union
 
 import numpy as np
 import pandas as pd
@@ -40,6 +41,9 @@ __all__ = [
 
 # ── constants (verbatim from cleaning.ts) ───────────────────────────────────
 
+#: The text markers read as "no value": ``na``, ``n/a``, ``null``, ``none``, ``unknown``, ``-``, ``?``, ``tbd``,
+#: spreadsheet errors such as ``#n/a`` and so on. A cell is compared in lower case with the spaces around it
+#: removed. Used by ``missing_tokens`` and the ``"missing-tokens"`` step of ``clean``.
 MISSING_TOKENS = frozenset([
     "na", "n/a", "n.a.", "n/a.", "nan", "null", "nil", "none", "missing", "unknown", "undefined", "void",
     "no data", "no value", "not available", "not applicable",
@@ -48,8 +52,12 @@ MISSING_TOKENS = frozenset([
     "-", "--", "---", "—", "–", "?", "??", "*", "**", ".", "x",
     "tbd", "tbc", "pending", "blank", "empty",
 ])
+#: The spellings read as True by ``booleans`` and the ``"standardise-booleans"`` step (compared in lower case).
 TRUE_TOKENS = frozenset(["true", "yes", "y", "t", "on", "ok", "✓", "✔"])
+#: The spellings read as False by ``booleans``. ``"x"`` is also a missing marker, and as such is read as missing.
 FALSE_TOKENS = frozenset(["false", "no", "n", "f", "off", "✗", "✘", "x"])
+#: The placeholder numbers that old systems store for "unknown". ``sentinels`` empties one only when it also
+#: recurs and lies far outside the column's real values.
 NUMERIC_SENTINELS = frozenset([
     -1, -9, -99, -999, -9999, -99999, -999999, -888, -8888, 9, 99,999, 9999, 99999, 999999,
     -999.99, 9999.99, 999.99,
@@ -85,17 +93,30 @@ _SNAKE_SEP = re.compile(r"[\s\-.\\/()\[\]{}]+")
 _SNAKE_MULTI = re.compile(r"__+")
 _SNAKE_EDGE = re.compile(r"^_+|_+$")
 
+#: The most passes ``clean(df, "all")`` makes before it stops.
 AUTO_CLEAN_MAX_PASSES = 8
 
+#: The nine steps ``clean(df)`` runs by default: they repair and type values without losing information.
 SAFE_OPS: Tuple[str, ...] = (
     "fix-encoding", "trim", "collapse-whitespace", "missing-tokens", "standardise-booleans", "parse-dates",
     "parse-numeric", "coerce-numeric", "replace-numeric-sentinels",
 )
+#: The nine steps that change or remove data: run by ``clean(df, "all")`` or when named.
 UNSAFE_OPS: Tuple[str, ...] = (
     "recode-value", "null-future-years", "lowercase-categoricals", "drop-duplicates", "drop-empty-cols",
     "drop-constant-cols", "rename-snake-case", "cap-outliers", "impute-missing",
 )
+#: Every step name ``clean`` accepts: the safe ones, then the others.
 ALL_OPS: Tuple[str, ...] = SAFE_OPS + UNSAFE_OPS
+# Ops that act on whole rows or on the table's shape: they cannot be limited to a column.
+_FRAME_OPS: Tuple[str, ...] = ("drop-duplicates", "drop-empty-cols", "drop-constant-cols", "rename-snake-case")
+# The order column ops run in, whatever order they were asked for (the IDE's): text repairs, then typing, then the learned ones.
+_COLUMN_OP_ORDER: Tuple[str, ...] = (
+    "fix-encoding", "trim", "collapse-whitespace", "missing-tokens", "recode-value", "standardise-booleans", "parse-dates",
+    "parse-numeric", "coerce-numeric", "replace-numeric-sentinels", "null-future-years", "lowercase-categoricals",
+    "cap-outliers", "impute-missing",
+)
+_IMPUTE_STRATEGIES: Tuple[str, ...] = ("auto", "median", "mean", "mode")
 
 _OP_ALIASES = {
     "whitespace": "trim", "strip": "trim", "trim-whitespace": "trim",
@@ -138,7 +159,35 @@ def _fix_encoding_str(s: str) -> str:
 
 
 def snake_case(name: str) -> Optional[str]:
-    """``"Customer Name"`` → ``customer_name``; None when the result is empty or unchanged."""
+    """Turn one name into snake_case: lower-case words joined by underscores (``"Customer Name"`` becomes ``customer_name``).
+
+    Quote marks are removed; a capital that follows a lower-case letter or
+    a digit starts a new word (``premiumZAR`` becomes ``premium_zar``);
+    spaces, hyphens, dots, slashes and brackets become one underscore;
+    underscores at either end are dropped; the result is lower-cased. Other
+    punctuation (``%``, ``#``, ``&``) is kept. This is the rule behind
+    ``sc.snake_names`` and the ``"rename-snake-case"`` step of ``sc.clean``.
+
+    Parameters
+    ----------
+    name : str
+        The name to convert, typically a column header.
+
+    Returns
+    -------
+    str or None
+        The snake_case name, or ``None`` when the name is already in that
+        form or nothing is left of it.
+
+    Examples
+    --------
+    >>> sc.snake_case("Customer Name")
+    'customer_name'
+    >>> sc.snake_case("premiumZAR")
+    'premium_zar'
+    >>> sc.snake_case("already_snake") is None
+    True
+    """
     s = _SNAKE_QUOTES.sub("", str(name))
     s = _SNAKE_CAMEL.sub(r"\1_\2", s)
     s = _SNAKE_SEP.sub("_", s)
@@ -148,13 +197,35 @@ def snake_case(name: str) -> Optional[str]:
 
 
 def parse_number(raw: Any) -> Optional[float]:
-    """Flexible number parse: ``"R 1,234.50"``, ``"(1,200)"`` → −1200, ``"85%"`` → 85, ``"1 200 ZAR"`` → 1200; None when not a number.
+    """Read one cell as a number, however it was typed: ``"R 1,234.50"``, ``"(1,200)"``, ``"85%"``, ``"1 200 ZAR"``.
 
-    Order: Unicode dashes → ASCII; accounting parentheses negate; trailing %
-    stripped (value kept as displayed); currency symbols, a trailing
-    3–4-letter code and a leading 1–3-letter code ("R 1,234.50") removed;
-    thousand separators (comma, underscore, space, NBSP) removed; then a
-    strict float.
+    The text is read in this order: a typographic minus or dash becomes a
+    plain minus; brackets around the whole value make it negative (the
+    accounting style); a percent sign at the end is dropped and the figure
+    kept as shown (``"85%"`` gives 85, not 0.85); currency symbols
+    (``$ £ € ¥ ₹``), a currency code of 3 or 4 letters at the end and a
+    code of 1 to 3 letters at the start (``R``, ``ZAR``) are removed;
+    commas, underscores and spaces (ordinary or non-breaking) are removed
+    as thousands separators; what is left must be a plain number. A comma
+    is always a thousands separator, never a decimal point: ``"1,5"``
+    gives 15. This is the rule behind ``sc.parse_numbers`` and the
+    ``"parse-numeric"`` step of ``sc.clean``.
+
+    Parameters
+    ----------
+    raw : any
+        The cell. Text is parsed as above. A number is returned as a float.
+        ``None``, NaN, ``True`` / ``False`` and empty text give ``None``.
+
+    Returns
+    -------
+    float or None
+        The number, or ``None`` when the cell is not a number.
+
+    Examples
+    --------
+    >>> [sc.parse_number(x) for x in ["R 1,234.50", "(1,200)", "85%", "1 200 ZAR", "abc"]]
+    [1234.5, -1200.0, 85.0, 1200.0, None]
     """
     if raw is None:
         return None
@@ -259,10 +330,53 @@ def _date_parts(raw: str, day_first: bool = False) -> Optional[Tuple[int, int, i
 
 
 def parse_date(raw: Any, day_first: bool = False) -> Optional[datetime]:
-    """Parse one cell the way the IDE does (ISO, y/m/d, d/m/y or m/d/y with the >12 rule, "Jan 5, 2024", "5 Jan 2024").
+    """Read one cell as a date, in any of the layouts people commonly type.
 
-    Ambiguous numeric forms follow ``day_first`` (default month-first, as the
-    IDE). ISO timestamps keep their time; a zone offset is honoured.
+    The layouts understood are:
+
+    - year first: ``2024-01-05`` or ``2024/01/05``, and the ISO 8601
+      timestamp ``2024-01-05T10:30:00`` (a space may replace the ``T``;
+      seconds, fractions of a second and a time zone are optional);
+    - numbers with ``/``, ``-`` or ``.`` between them: ``05/01/2024``,
+      ``5-1-24``. When one of the first two numbers is above 12 it must
+      be the day. When both are 12 or less the text is ambiguous and
+      ``day_first`` decides;
+    - a month name in English, short or in full: ``Jan 5, 2024`` or
+      ``5 January 2024``.
+
+    A two-digit year is read as 2000 to 2069 for 00 to 69 and as 1970 to
+    1999 for 70 to 99. Years outside 1700 to 2200 and dates that do not
+    exist (30 February) are refused. A timestamp keeps its time of day; one
+    with a time zone is converted to Coordinated Universal Time (UTC) and
+    returned without the zone. This is the rule behind ``sc.parse_dates``
+    and the ``"parse-dates"`` step of ``sc.clean``.
+
+    Parameters
+    ----------
+    raw : any
+        The cell. Text of 6 to 35 characters is parsed as above. A
+        ``datetime`` or pandas ``Timestamp`` is returned as it is. Anything
+        else (a number, ``None``) gives ``None``.
+    day_first : bool, default False
+        How to read a date whose first two numbers are both 12 or less:
+        ``True`` reads ``03/04/2024`` as 3 April, ``False`` as 4 March.
+
+    Returns
+    -------
+    datetime or None
+        The date, at midnight unless the text carried a time; ``None`` when
+        the cell is not a date.
+
+    Examples
+    --------
+    >>> sc.parse_date("31/01/2024")
+    datetime.datetime(2024, 1, 31, 0, 0)
+    >>> sc.parse_date("03/04/2024", day_first=True)
+    datetime.datetime(2024, 4, 3, 0, 0)
+    >>> sc.parse_date("Jan 5, 2024")
+    datetime.datetime(2024, 1, 5, 0, 0)
+    >>> sc.parse_date("not a date") is None
+    True
     """
     if raw is None or not isinstance(raw, str):
         if isinstance(raw, (datetime, pd.Timestamp)):
@@ -297,7 +411,33 @@ def _is_date_shaped(s: str) -> bool:
 
 
 def infer_day_first(values: Iterable[str]) -> bool:
-    """True when the unambiguous cells (a > 12 or b > 12) say day comes first; ties → month-first."""
+    """Decide whether a set of dates written as numbers puts the day before the month (``31/01/2024``) or after it (``01/31/2024``).
+
+    Only dates written as three numbers are looked at, and only those that
+    can be read one way: a first number above 12 is a vote for day first, a
+    second number above 12 a vote for month first. ``sc.parse_dates`` calls
+    this once per column when ``day_first`` is left out.
+
+    Parameters
+    ----------
+    values : iterable of str
+        The date cells of one column. Anything that is not text is read
+        through ``str``; cells in other layouts are ignored.
+
+    Returns
+    -------
+    bool
+        ``True`` when more cells vote for day first than for month first.
+        ``False`` on a tie or when no cell can decide (month first is the
+        default, as in ``sc.parse_date``).
+
+    Examples
+    --------
+    >>> sc.infer_day_first(["13/01/2024", "05/06/2024"])
+    True
+    >>> sc.infer_day_first(["05/06/2024"])
+    False
+    """
     day_first = month_first = 0
     for v in values:
         m = _P_NUM.match(str(v).strip())
@@ -624,40 +764,187 @@ def _work(df: pd.DataFrame) -> pd.DataFrame:
 
 
 def fix_encoding(df: pd.DataFrame, columns: Optional[Sequence[str]] = None) -> pd.DataFrame:
-    """Repair UTF-8↔Latin-1 mojibake ("Ã©" → "é"), NBSP → space, drop BOM / zero-width / soft-hyphen characters."""
+    """Repair text that was saved in one character encoding and read in another, and remove invisible characters.
+
+    Three repairs are made to the text cells: garbled accents and
+    punctuation are restored (``"CafÃ©"`` becomes ``"Café"``,
+    ``"â€™"`` becomes a typographic apostrophe; these come from UTF-8 text
+    read as Latin-1); a non-breaking space becomes an ordinary space; and
+    characters that take no room on screen (the byte-order mark, zero-width
+    spaces and joiners, the soft hyphen) are deleted. In ``sc.clean`` this
+    is the ``"fix-encoding"`` step.
+
+    Parameters
+    ----------
+    df : DataFrame
+        The dataset. It is not changed.
+    columns : sequence of str, optional
+        The columns to work on. Left out: every column. Only text cells are
+        touched, so number, date and true / false columns pass through
+        unchanged whether they are named or not.
+
+    Returns
+    -------
+    DataFrame
+        A new frame with the text repaired. Rows, columns and their order
+        are as in ``df``.
+
+    Examples
+    --------
+    >>> sc.fix_encoding(pd.DataFrame({"city": ["CafÃ©", "Paarl"]}))["city"].tolist()
+    ['Café', 'Paarl']
+    """
     out = _work(df)
-    for c in columns or out.columns:
+    for c in (list(columns) if columns is not None else list(out.columns)):
         out[c] = _apply_strings(out[c], _fix_encoding_str)
     return out
 
 
 def trim(df: pd.DataFrame, columns: Optional[Sequence[str]] = None) -> pd.DataFrame:
-    """Strip leading / trailing whitespace from every string cell."""
+    """Remove the spaces (and tabs and line breaks) at the start and end of every text cell.
+
+    Spaces inside the text are left alone: see ``sc.collapse_ws`` for
+    those. In ``sc.clean`` this is the ``"trim"`` step.
+
+    Parameters
+    ----------
+    df : DataFrame
+        The dataset. It is not changed.
+    columns : sequence of str, optional
+        The columns to work on. Left out: every column. Only text cells are
+        touched, so number, date and true / false columns pass through
+        unchanged whether they are named or not.
+
+    Returns
+    -------
+    DataFrame
+        A new frame with the text trimmed. Rows, columns and their order
+        are as in ``df``.
+
+    Examples
+    --------
+    >>> sc.trim(pd.DataFrame({"name": ["  Ann ", "Bob"]}))["name"].tolist()
+    ['Ann', 'Bob']
+    """
     out = _work(df)
-    for c in columns or out.columns:
+    for c in (list(columns) if columns is not None else list(out.columns)):
         out[c] = _apply_strings(out[c], str.strip)
     return out
 
 
 def collapse_ws(df: pd.DataFrame, columns: Optional[Sequence[str]] = None) -> pd.DataFrame:
-    """Collapse runs of internal whitespace to one space."""
+    """Turn every run of two or more spaces (or tabs or line breaks) in a text cell into one space.
+
+    A run at the start or end of a cell is also reduced to one space, not
+    removed: use ``sc.trim`` for the ends. In ``sc.clean`` this is the
+    ``"collapse-whitespace"`` step.
+
+    Parameters
+    ----------
+    df : DataFrame
+        The dataset. It is not changed.
+    columns : sequence of str, optional
+        The columns to work on. Left out: every column. Only text cells are
+        touched, so number, date and true / false columns pass through
+        unchanged whether they are named or not.
+
+    Returns
+    -------
+    DataFrame
+        A new frame with the runs of spaces collapsed. Rows, columns and
+        their order are as in ``df``.
+
+    Examples
+    --------
+    >>> sc.collapse_ws(pd.DataFrame({"name": ["Ann   Lee", "Bob"]}))["name"].tolist()
+    ['Ann Lee', 'Bob']
+    """
     out = _work(df)
-    for c in columns or out.columns:
+    for c in (list(columns) if columns is not None else list(out.columns)):
         out[c] = _apply_strings(out[c], lambda s: _INTERNAL_WS_RE.sub(" ", s))
     return out
 
 
 def missing_tokens(df: pd.DataFrame, columns: Optional[Sequence[str]] = None, tokens: Optional[Iterable[str]] = None) -> pd.DataFrame:
-    """Null the missing markers ("N/A", "?", "-", "TBD", "#N/A", "null" … case-insensitive, trimmed)."""
+    """Empty the text cells that only say the value is missing, such as ``"N/A"``, ``"?"``, ``"-"``, ``"TBD"`` or ``"null"``.
+
+    A cell is compared after removing the spaces around it and ignoring
+    capitals, so ``" n/a "`` and ``"N/A"`` are the same marker. A cell that
+    matches becomes a missing value; every other cell is left as it is. In
+    ``sc.clean`` this is the ``"missing-tokens"`` step.
+
+    Parameters
+    ----------
+    df : DataFrame
+        The dataset. It is not changed.
+    columns : sequence of str, optional
+        The columns to work on. Left out: every column. Only text cells are
+        touched, so number, date and true / false columns pass through
+        unchanged whether they are named or not.
+    tokens : iterable of str, optional
+        The markers to empty, in any case. Left out: the built-in list
+        ``sc.MISSING_TOKENS`` (about 40 markers: ``na``, ``n/a``, ``null``,
+        ``none``, ``unknown``, ``-``, ``?``, ``tbd``, the spreadsheet errors
+        ``#n/a`` and ``#div/0!``, and so on). A list given here replaces
+        the built-in one; it is not added to it.
+
+    Returns
+    -------
+    DataFrame
+        A new frame with the markers replaced by missing values. Rows,
+        columns and their order are as in ``df``.
+
+    Examples
+    --------
+    >>> df = pd.DataFrame({"email": ["a@x.za", "N/A", "?", "tbd"]})
+    >>> sc.missing_tokens(df)["email"].isna().tolist()
+    [False, True, True, True]
+    >>> sc.missing_tokens(df, tokens=["?"])["email"].isna().tolist()
+    [False, False, True, False]
+    """
     toks = frozenset(t.lower() for t in tokens) if tokens is not None else MISSING_TOKENS
     out = _work(df)
-    for c in columns or out.columns:
+    for c in (list(columns) if columns is not None else list(out.columns)):
         out[c] = _apply_strings(out[c], lambda s: None if s.strip().lower() in toks else s)
     return out
 
 
 def parse_numbers(df: pd.DataFrame, columns: Optional[Sequence[str]] = None) -> pd.DataFrame:
-    """Turn money / percent / thousands-separated strings into numbers (columns default to those ≥ 80 % parseable)."""
+    """Turn columns of numbers typed as text (``"R 1,200.50"``, ``"12%"``, ``"(300)"``) into number columns.
+
+    Each text cell is read by ``sc.parse_number``: currency symbols and
+    codes, thousands separators and a percent sign are removed, and
+    brackets mean a negative amount. A percentage keeps the figure shown
+    (``"12%"`` gives 12). A cell that is not a number becomes missing. In
+    ``sc.clean`` this is the ``"parse-numeric"`` step.
+
+    Parameters
+    ----------
+    df : DataFrame
+        The dataset. It is not changed.
+    columns : sequence of str, optional
+        The columns to convert. Left out: the text columns in which at
+        least 80 % of the filled text cells read as numbers (cells that
+        are empty or hold a missing marker such as ``"N/A"`` are not
+        counted, and a column needs at least 4 such cells). A column named
+        here is converted whatever it holds, so text that is not a number
+        is lost.
+
+    Returns
+    -------
+    DataFrame
+        A new frame in which the chosen columns are decimal number columns
+        (``float64``). All other columns, and the rows, are as in ``df``.
+
+    Examples
+    --------
+    >>> df = sc.sample("dirty")
+    >>> df["premium_zar"].tolist()[2], df["premium_zar"].tolist()[7]
+    ('7,578', '$4,924.60')
+    >>> out = sc.parse_numbers(df)
+    >>> out["premium_zar"].tolist()[2], out["premium_zar"].tolist()[7]
+    (7578.0, 4924.6)
+    """
     out = _work(df)
     cols = list(columns) if columns is not None else [c for c in out.columns if is_text(out[c]) and _TextInfo(out[c]).share(_TextInfo(out[c]).numeric) >= 0.8]
     for c in cols:
@@ -666,7 +953,47 @@ def parse_numbers(df: pd.DataFrame, columns: Optional[Sequence[str]] = None) -> 
 
 
 def parse_dates(df: pd.DataFrame, columns: Optional[Sequence[str]] = None, day_first: Optional[bool] = None) -> pd.DataFrame:
-    """Parse mixed-format date strings into ``datetime64`` (day-first inferred per column from the unambiguous cells)."""
+    """Turn columns of dates typed as text, in mixed layouts, into date columns.
+
+    Each text cell is read by ``sc.parse_date``, which understands
+    ``2024-01-25``, ``17/03/2025``, ``29-01-2025``, ``Feb 25, 2024``,
+    ``25 Feb 2024`` and timestamps. A cell that is not a date becomes
+    missing. A timestamp with a time zone is converted to Coordinated
+    Universal Time (UTC). In ``sc.clean`` this is the ``"parse-dates"``
+    step.
+
+    Parameters
+    ----------
+    df : DataFrame
+        The dataset. It is not changed.
+    columns : sequence of str, optional
+        The columns to convert. Left out: the text columns in which at
+        least 80 % of the filled text cells look like dates (cells that
+        are empty or hold a missing marker are not counted, and a column
+        needs at least 4 such cells), leaving out columns that are mostly
+        numbers. A column that already holds dates is skipped. A column
+        named here is converted whatever it holds.
+    day_first : bool, optional
+        How to read a date such as ``03/04/2024``, where both numbers could
+        be the month. ``True``: 3 April. ``False``: 4 March. Left out
+        (``None``): decided for each column from its unambiguous cells by
+        ``sc.infer_day_first``, and month first when there are none.
+
+    Returns
+    -------
+    DataFrame
+        A new frame in which the chosen columns are date columns
+        (``datetime64[ns]``, missing cells as ``NaT``). All other columns,
+        and the rows, are as in ``df``.
+
+    Examples
+    --------
+    >>> df = sc.sample("dirty")
+    >>> df["Joined Date"].tolist()[1:3]
+    ['29-01-2025', '17/03/2025']
+    >>> sc.parse_dates(df)["Joined Date"].dt.strftime("%Y-%m-%d").tolist()[1:3]
+    ['2025-01-29', '2025-03-17']
+    """
     out = _work(df)
     cols = list(columns) if columns is not None else [c for c in out.columns if is_text(out[c]) and column_type(out[c]) != "number" and _TextInfo(out[c]).share(_TextInfo(out[c]).date) >= 0.8]
     for c in cols:
@@ -680,7 +1007,43 @@ def parse_dates(df: pd.DataFrame, columns: Optional[Sequence[str]] = None, day_f
 
 
 def booleans(df: pd.DataFrame, columns: Optional[Sequence[str]] = None) -> pd.DataFrame:
-    """Standardise yes / no / Y / N / true / false / on / off / ✓ / ✗ into a nullable boolean column."""
+    """Turn columns that say yes or no in several spellings (``Y``, ``no``, ``TRUE``, ``off``) into true / false columns.
+
+    The spellings read as true are ``true``, ``yes``, ``y``, ``t``, ``on``,
+    ``ok`` and a tick mark; those read as false are ``false``, ``no``,
+    ``n``, ``f``, ``off`` and a cross mark (``sc.TRUE_TOKENS`` and
+    ``sc.FALSE_TOKENS``; capitals and surrounding spaces are ignored). A
+    missing marker such as ``"?"``, ``"N/A"`` or ``"x"`` becomes missing,
+    and so does every other value. The numbers 1 and 0 (and the texts
+    ``"1"`` and ``"0"``) in such a column are read as true and false, and
+    cells that are already ``True`` or ``False`` are kept. In ``sc.clean`` this
+    is the ``"standardise-booleans"`` step.
+
+    Parameters
+    ----------
+    df : DataFrame
+        The dataset. It is not changed.
+    columns : sequence of str, optional
+        The columns to convert. Left out: the text columns that have at
+        least 4 filled text cells, hold both a true spelling and a false
+        spelling, have no more than 5 % of other values, and are not
+        already written only as ``true`` / ``false``. A column named here
+        is converted whatever it holds, so any value that is not one of
+        the spellings is lost.
+
+    Returns
+    -------
+    DataFrame
+        A new frame in which the chosen columns have the pandas
+        ``boolean`` type (``True``, ``False`` or missing). All other
+        columns, and the rows, are as in ``df``.
+
+    Examples
+    --------
+    >>> df = pd.DataFrame({"active": ["Y", "no", "TRUE", "n", "?"]})
+    >>> sc.booleans(df)["active"].tolist()
+    [True, False, True, False, <NA>]
+    """
     out = _work(df)
     cols = list(columns) if columns is not None else [c for c in out.columns if is_text(out[c]) and _bool_candidate_info(_TextInfo(out[c]))]
     for c in cols:
@@ -690,13 +1053,55 @@ def booleans(df: pd.DataFrame, columns: Optional[Sequence[str]] = None) -> pd.Da
             v[low.isin(list(TRUE_TOKENS)).fillna(False).to_numpy()] = True
             v[low.isin(list(FALSE_TOKENS)).fillna(False).to_numpy()] = False
             v[low.isin(list(MISSING_TOKENS)).fillna(False).to_numpy()] = pd.NA
+            v[(low == "1").fillna(False).to_numpy()] = True  # 1 / 0 among the yes / no spellings are the same answer,
+            v[(low == "0").fillna(False).to_numpy()] = False  # not something to lose
             return v
-        out[c] = _vec_apply(out[c], conv, fill=pd.NA, keep=lambda v: isinstance(v, (bool, np.bool_))).astype("boolean")
+        out[c] = _vec_apply(out[c], conv, fill=pd.NA, keep=_bool_cell).map(lambda v: _bool_cell_value(v), na_action="ignore").astype("boolean")
     return out
 
 
 def sentinels(df: pd.DataFrame, columns: Optional[Sequence[str]] = None, values: Optional[Iterable[float]] = None) -> pd.DataFrame:
-    """Null legacy numeric sentinels (−999, 9999, −1 …) when they sit ≥ 5 IQR outside the column's body and recur ≥ 3 times."""
+    """Empty the placeholder numbers, such as -999 or 9999, that old systems store where a value is unknown.
+
+    Left to itself the function is cautious. In each number column it
+    empties a value only when all three hold: it is one of the usual
+    placeholders (``sc.NUMERIC_SENTINELS``: -1, -9, -99, -999, 9, 99, 999,
+    9999 and their longer forms); it occurs at least 3 times; and it lies
+    far outside the column's real values, at least 5 interquartile ranges
+    (the distance from the lower to the upper quartile) below the lower
+    quartile or above the upper one. In ``sc.clean`` this is the
+    ``"replace-numeric-sentinels"`` step.
+
+    Parameters
+    ----------
+    df : DataFrame
+        The dataset. It is not changed.
+    columns : sequence of str, optional
+        The columns to work on. Left out: every column. Only number
+        columns are touched; text columns pass through unchanged (run
+        ``sc.parse_numbers`` first when the numbers are typed as text).
+    values : iterable of float, optional
+        The values to empty. Given, exactly these values are emptied in
+        every chosen number column, with none of the three tests above.
+        Left out: the cautious rule above decides, column by column.
+
+    Returns
+    -------
+    DataFrame
+        A new frame with the placeholders replaced by missing values. A
+        whole-number column in which cells were emptied becomes a decimal
+        column, since whole-number columns cannot hold missing values.
+
+    Examples
+    --------
+    >>> df = sc.sample("dirty")
+    >>> int((df["age"] == -999).sum())
+    6
+    >>> int(sc.sentinels(df)["age"].isna().sum())
+    6
+    >>> sc.sentinels(pd.DataFrame({"age": [34, 41, 0, 29]}), values=[0])["age"].isna().tolist()
+    [False, False, True, False]
+    """
     out = _work(df)
     cols = list(columns) if columns is not None else list(out.columns)
     for c in cols:
@@ -709,7 +1114,38 @@ def sentinels(df: pd.DataFrame, columns: Optional[Sequence[str]] = None, values:
 
 
 def coerce_numeric(df: pd.DataFrame, columns: Optional[Sequence[str]] = None) -> pd.DataFrame:
-    """Number-typed columns with string residue: keep the numeric prefix ("6+" → 6), null the digit-free rest."""
+    """Make a number column out of a column that is nearly all numbers but has a few text leftovers such as ``"6+"`` or ``"n/k"``.
+
+    Each text cell is first read by ``sc.parse_number``. Where that fails,
+    a number at the start of the cell is kept (``"6+"`` gives 6,
+    ``"12 approx"`` gives 12) and a cell with no leading number becomes
+    missing. In ``sc.clean`` this is the ``"coerce-numeric"`` step.
+
+    Parameters
+    ----------
+    df : DataFrame
+        The dataset. It is not changed.
+    columns : sequence of str, optional
+        The columns to convert. Left out: the text columns that
+        ``sc.column_type`` calls ``"number"``, that is, those in which at
+        least 80 % of the filled cells are already plain numbers. A column
+        named here is converted whatever it holds, so text with no leading
+        number is lost.
+
+    Returns
+    -------
+    DataFrame
+        A new frame in which the chosen columns are decimal number columns
+        (``float64``). All other columns, and the rows, are as in ``df``.
+
+    Examples
+    --------
+    >>> df = pd.DataFrame({"claims": ["1", "2", "0", "6+", "3", "1", "2", "0", "1", "n/k"]})
+    >>> sc.coerce_numeric(df)["claims"].tolist()[:4]
+    [1.0, 2.0, 0.0, 6.0]
+    >>> int(sc.coerce_numeric(df)["claims"].isna().sum())
+    1
+    """
     out = _work(df)
     cols = list(columns) if columns is not None else [c for c in out.columns if is_text(out[c]) and column_type(out[c]) == "number"]
     for c in cols:
@@ -722,7 +1158,38 @@ def coerce_numeric(df: pd.DataFrame, columns: Optional[Sequence[str]] = None) ->
 
 
 def recode(df: pd.DataFrame, column: str, frm: Any, to: Any) -> pd.DataFrame:
-    """Replace one exact value in one column (the near-duplicate-label fix)."""
+    """Replace one value with another in one column, for example a misspelt label with the correct one.
+
+    Only cells equal to ``frm`` are changed. The whole cell must match
+    exactly: capitals and spaces count, so ``"West"`` does not match
+    ``"west"`` or ``"West "``. In ``sc.clean`` this is the
+    ``"recode-value"`` step, which finds a misspelling by itself or takes
+    ``{column: {"recode": {old: new}}}``.
+
+    Parameters
+    ----------
+    df : DataFrame
+        The dataset. It is not changed.
+    column : str
+        The column to change. A name that is not in ``df`` raises
+        ``KeyError``.
+    frm : any
+        The value to replace.
+    to : any
+        The value to put in its place.
+
+    Returns
+    -------
+    DataFrame
+        A new frame with the value replaced in that column. All other
+        columns, and the rows, are as in ``df``.
+
+    Examples
+    --------
+    >>> df = pd.DataFrame({"region": ["West", "Wset", "East"]})
+    >>> sc.recode(df, "region", "Wset", "West")["region"].tolist()
+    ['West', 'West', 'East']
+    """
     out = _work(df)
     def same(v: Any) -> bool:
         try:
@@ -734,11 +1201,46 @@ def recode(df: pd.DataFrame, column: str, frm: Any, to: Any) -> pd.DataFrame:
     return out
 
 
+def _holds_years(col: pd.Series) -> bool:
+    """True when every value of a number column reads as a calendar year (1900 to 2100): the test the plan applies."""
+    v = pd.to_numeric(col, errors="coerce").dropna()
+    return bool(len(v)) and v.min() >= 1900 and v.max() <= 2100
+
+
 def future_years(df: pd.DataFrame, columns: Optional[Sequence[str]] = None, max_year: Optional[int] = None) -> pd.DataFrame:
-    """Null integer years after ``max_year`` (default: this year) in year-named numeric columns."""
+    """Empty the years that lie in the future, such as an underwriting year of 2091, in year columns.
+
+    A cell is emptied when it is a whole number greater than ``max_year``.
+    In ``sc.clean`` this is the ``"null-future-years"`` step.
+
+    Parameters
+    ----------
+    df : DataFrame
+        The dataset. It is not changed.
+    columns : sequence of str, optional
+        The columns to check. Left out: the number columns whose name
+        contains ``year`` or ``yr``, in any case, and whose every value
+        reads as a calendar year (1900 to 2100). A column you name is
+        checked whatever it holds.
+    max_year : int, optional
+        The last year allowed. Left out: the current calendar year.
+
+    Returns
+    -------
+    DataFrame
+        A new frame with the future years replaced by missing values. A
+        whole-number column in which cells were emptied becomes a decimal
+        column.
+
+    Examples
+    --------
+    >>> df = pd.DataFrame({"uw_year": [2019, 2024, 2091]})
+    >>> sc.future_years(df, max_year=2025)["uw_year"].isna().tolist()
+    [False, False, True]
+    """
     cut = max_year or date.today().year
     out = _work(df)
-    cols = list(columns) if columns is not None else [c for c in out.columns if _YEAR_COL_RE.search(str(c)) and pd.api.types.is_numeric_dtype(out[c])]
+    cols = list(columns) if columns is not None else [c for c in out.columns if _YEAR_COL_RE.search(str(c)) and pd.api.types.is_numeric_dtype(out[c]) and _holds_years(out[c])]
     for c in cols:
         v = out[c]
         out[c] = v.mask((v > cut) & (v % 1 == 0))
@@ -747,13 +1249,65 @@ def future_years(df: pd.DataFrame, columns: Optional[Sequence[str]] = None, max_
 
 def impute(df: pd.DataFrame, columns: Optional[Sequence[str]] = None, strategy: str = "auto", indicator: bool = True,
            value: Any = None) -> pd.DataFrame:
-    """Fill missing cells: numeric → median, categorical → mode (``strategy`` = auto / median / mean / mode / value), with a ``was_missing_<col>`` indicator.
+    """Fill the missing cells of a column with one typical value, and add a column that marks which cells were filled.
 
-    Follows the IDE's refusal rules in ``auto`` mode: nothing missing, fewer
-    than 4 known values, > 95 % missing, a date column, an identifier-like
-    column (unique > max(20, 2 % of present)) or no value common enough to
-    be a mode (< 2 %) are skipped rather than invented.
+    A cell is missing when it is empty (None, NaN, NaT) or, in a text
+    column, an empty string. In ``sc.clean`` this is the
+    ``"impute-missing"`` step.
+
+    With ``strategy="auto"`` a column is filled only when a fill can be
+    defended. It is skipped when it has fewer than 4 known values, when
+    more than 95 % of it is missing, when it holds dates, or when it is
+    text that reads as an identifier or free text (more distinct values
+    than the larger of 20 and 2 % of the known cells) or has no value
+    common enough to stand for the rest (the commonest covers under 2 %).
+    The other strategies fill whatever column they are given.
+
+    Parameters
+    ----------
+    df : DataFrame
+        The dataset. It is not changed.
+    columns : sequence of str, optional
+        The columns to fill. Left out: every column that has missing cells.
+    strategy : str, default "auto"
+        What to fill with:
+
+        - ``"auto"``: the median for a number column, the commonest value
+          for any other, subject to the rules above;
+        - ``"median"``: the median of the column's numbers;
+        - ``"mean"``: their average;
+        - ``"mode"``: the commonest value;
+        - ``"value"``: the value given in ``value``.
+
+        ``"median"`` and ``"mean"`` skip a column with no numbers. Any
+        other text is refused.
+    indicator : bool, default True
+        Add, right after each filled column, a true / false column named
+        ``was_missing_<column>`` (the column's name in snake_case) that is
+        ``True`` where a cell was filled. It is not added when a column of
+        that name already exists.
+    value : any, optional
+        The fill for ``strategy="value"``. Not used otherwise.
+
+    Returns
+    -------
+    DataFrame
+        A new frame with the missing cells filled and, with ``indicator``,
+        the marker columns added. The rows are as in ``df``.
+
+    Examples
+    --------
+    >>> df = pd.DataFrame({"age": [30.0, None, 40.0, 50.0, 44.0]})
+    >>> out = sc.impute(df)
+    >>> out["age"].tolist()
+    [30.0, 42.0, 40.0, 50.0, 44.0]
+    >>> out["was_missing_age"].tolist()
+    [False, True, False, False, False]
+    >>> sc.impute(df, strategy="value", value=0, indicator=False)["age"].tolist()
+    [30.0, 0.0, 40.0, 50.0, 44.0]
     """
+    if strategy not in ("auto", "median", "mean", "mode", "value"):
+        raise ValueError(f"strategy must be one of 'auto', 'median', 'mean', 'mode', 'value', not {strategy!r}")
     out = _work(df)
     cols = list(columns) if columns is not None else list(out.columns)
     existing = set(out.columns)
@@ -789,10 +1343,45 @@ def impute(df: pd.DataFrame, columns: Optional[Sequence[str]] = None, strategy: 
 
 
 def cap_outliers(df: pd.DataFrame, columns: Optional[Sequence[str]] = None, k: float = 1.5) -> pd.DataFrame:
-    """Winsorise numeric columns to the Tukey fences (q1 − k·IQR, q3 + k·IQR). Nothing is dropped.
+    """Pull the extreme values of number columns in to a limit, without dropping any row (winsorising).
 
-    Skips year columns (a calendar fact, not a distribution), identifier-like
-    columns (all distinct and id-named) and columns with no spread.
+    The limits are the Tukey fences: the lower quartile minus ``k`` times
+    the interquartile range (the distance between the lower and upper
+    quartiles), and the upper quartile plus ``k`` times that range. A value
+    beyond a fence is replaced by the fence; values inside are unchanged
+    and missing cells stay missing. In ``sc.clean`` this is the
+    ``"cap-outliers"`` step.
+
+    Parameters
+    ----------
+    df : DataFrame
+        The dataset. It is not changed.
+    columns : sequence of str, optional
+        The columns to cap. Left out: every number column, except those
+        where capping makes no sense: a column whose name contains ``year``
+        or ``yr`` (a year is a fact, not a spread of values), one whose
+        quartiles are equal, one with nothing beyond the fences at
+        ``k = 1.5``, and one whose values are all different and whose name
+        ends in ``id``, ``no``, ``num``, ``number``, ``ref`` or ``code``
+        (an identifier). A number column named here is capped without
+        those exceptions; a named column that is not numeric is ignored.
+    k : float, default 1.5
+        How many interquartile ranges beyond the quartiles the fences sit.
+        1.5 is the usual choice; 3 caps only the far outliers.
+
+    Returns
+    -------
+    DataFrame
+        A new frame in which the capped columns are decimal number columns
+        (``float64``). All other columns, and the rows, are as in ``df``.
+
+    Examples
+    --------
+    >>> df = pd.DataFrame({"paid": [10.0, 12, 11, 13, 12, 500]})
+    >>> sc.cap_outliers(df)["paid"].tolist()
+    [10.0, 12.0, 11.0, 13.0, 12.0, 15.0]
+    >>> sc.cap_outliers(df, k=3)["paid"].tolist()[-1]
+    17.25
     """
     out = _work(df)
     cols = list(columns) if columns is not None else list(out.columns)
@@ -811,13 +1400,67 @@ def cap_outliers(df: pd.DataFrame, columns: Optional[Sequence[str]] = None, k: f
 
 
 def dedupe(df: pd.DataFrame, columns: Optional[Sequence[str]] = None) -> pd.DataFrame:
-    """Drop exact duplicate rows (first occurrence kept)."""
+    """Drop the rows that repeat an earlier row, keeping the first of each.
+
+    In ``sc.clean`` this is the ``"drop-duplicates"`` step, which always
+    compares whole rows.
+
+    Parameters
+    ----------
+    df : DataFrame
+        The dataset. It is not changed.
+    columns : sequence of str, optional
+        The columns that decide whether two rows are the same. Left out:
+        all of them, so only exact copies are dropped. Given: a row is
+        dropped when an earlier row has the same values in these columns,
+        whatever the other columns hold.
+
+    Returns
+    -------
+    DataFrame
+        A new frame without the repeated rows, in the original order and
+        with the rows numbered again from 0.
+
+    Examples
+    --------
+    >>> df = sc.sample("dirty")
+    >>> len(df), len(sc.dedupe(df))
+    (53, 50)
+    >>> len(sc.dedupe(df, ["Email"]))
+    9
+    """
     df = plain_frame(df)
-    return df.drop_duplicates(subset=list(columns) if columns else None).reset_index(drop=True)
+    return df.drop_duplicates(subset=list(columns) if columns is not None and len(columns) else None).reset_index(drop=True)
 
 
 def drop_empty(df: pd.DataFrame, threshold: float = 0.95) -> pd.DataFrame:
-    """Drop columns more than ``threshold`` missing (never all of them)."""
+    """Drop the columns that are almost entirely empty.
+
+    A cell is empty when it is missing (None, NaN, NaT) or, in a text
+    column, an empty string. In ``sc.clean`` this is the
+    ``"drop-empty-cols"`` step, with the threshold fixed at 0.95.
+
+    Parameters
+    ----------
+    df : DataFrame
+        The dataset. It is not changed.
+    threshold : float, default 0.95
+        A column is dropped when more than this share of its cells is
+        empty: 0.95 drops columns over 95 % empty, 0.5 those over half
+        empty.
+
+    Returns
+    -------
+    DataFrame
+        A new frame without those columns. When every column would be
+        dropped, none is: the frame comes back whole.
+
+    Examples
+    --------
+    >>> df = sc.sample("dirty")
+    >>> [c for c in df.columns if c not in sc.drop_empty(df).columns]
+    ['notes', 'internal_ref_v2']
+    """
     df = plain_frame(df)
     miss = {c: float(_missing_mask(df[c]).mean()) for c in df.columns}
     cols = [c for c in df.columns if miss[c] > threshold]
@@ -827,7 +1470,31 @@ def drop_empty(df: pd.DataFrame, threshold: float = 0.95) -> pd.DataFrame:
 
 
 def drop_constant(df: pd.DataFrame) -> pd.DataFrame:
-    """Drop single-valued columns (never all of them)."""
+    """Drop the columns that hold the same value in every filled cell, since they tell the rows apart in nothing.
+
+    Empty cells are not counted, so a column that is ``"ZA"`` wherever it
+    is filled is dropped. A column with no filled cell at all is left to
+    ``sc.drop_empty``. In ``sc.clean`` this is the ``"drop-constant-cols"``
+    step.
+
+    Parameters
+    ----------
+    df : DataFrame
+        The dataset. It is not changed.
+
+    Returns
+    -------
+    DataFrame
+        A new frame without those columns. When every column would be
+        dropped (a frame with one row, say), none is: the frame comes back
+        whole.
+
+    Examples
+    --------
+    >>> df = sc.sample("dirty")
+    >>> [c for c in df.columns if c not in sc.drop_constant(df).columns]
+    ['country']
+    """
     df = plain_frame(df)
     cols = []
     for c in df.columns:
@@ -840,7 +1507,36 @@ def drop_constant(df: pd.DataFrame) -> pd.DataFrame:
 
 
 def lowercase(df: pd.DataFrame, columns: Optional[Sequence[str]] = None) -> pd.DataFrame:
-    """Lower-case string columns whose top values differ only by case (WEST / west / West)."""
+    """Lower-case the text columns in which the same label is written in different cases (``WEST``, ``West``, ``west``).
+
+    Every text cell of a chosen column is put in lower case, so the
+    spellings become one label. In ``sc.clean`` this is the
+    ``"lowercase-categoricals"`` step.
+
+    Parameters
+    ----------
+    df : DataFrame
+        The dataset. It is not changed.
+    columns : sequence of str, optional
+        The columns to lower-case. Left out: the text columns in which at
+        least two of the 8 commonest values differ only by case. Other
+        text columns, such as names and free text, are left alone. A text
+        column named here is lower-cased whatever it holds; a column that
+        is not text is ignored.
+
+    Returns
+    -------
+    DataFrame
+        A new frame with the chosen columns in lower case. All other
+        columns, and the rows, are as in ``df``.
+
+    Examples
+    --------
+    >>> df = pd.DataFrame({"region": ["WEST", "West", "west", "East"], "name": ["Ann", "Bob", "Cy", "Di"]})
+    >>> out = sc.lowercase(df)
+    >>> out["region"].tolist(), out["name"].tolist()
+    (['west', 'west', 'west', 'east'], ['Ann', 'Bob', 'Cy', 'Di'])
+    """
     out = _work(df)
     cols = list(columns) if columns is not None else [c for c in out.columns if _case_merges(out[c]) > 0]
     for c in cols:
@@ -849,7 +1545,30 @@ def lowercase(df: pd.DataFrame, columns: Optional[Sequence[str]] = None) -> pd.D
 
 
 def snake_names(df: pd.DataFrame) -> pd.DataFrame:
-    """snake_case the headers ("Customer Name" → customer_name). Abandoned entirely on any collision."""
+    """Rename the columns to snake_case: lower-case words joined by underscores (``"Customer Name"`` becomes ``customer_name``).
+
+    Each name is converted by ``sc.snake_case``. Names already in that
+    form are kept. The data is not touched. In ``sc.clean`` this is the
+    ``"rename-snake-case"`` step.
+
+    Parameters
+    ----------
+    df : DataFrame
+        The dataset. It is not changed.
+
+    Returns
+    -------
+    DataFrame
+        A new frame with the columns renamed. When two columns would end
+        up with the same name (``"A b"`` beside ``"a_b"``), no column is
+        renamed at all and the frame comes back with its names as they
+        were.
+
+    Examples
+    --------
+    >>> sc.snake_names(sc.sample("dirty")).columns.tolist()[:4]
+    ['customer_name', 'email', 'joined_date', 'region']
+    """
     mapping: Dict[str, str] = {}
     taken = set(map(str, df.columns))
     for c in df.columns:
@@ -877,6 +1596,17 @@ def _share(col: pd.Series, pred: Callable[[str], bool]) -> float:
     if n < 4:
         return 0.0
     return sum(c for v, c in cand if pred(v.strip())) / n
+
+
+def _bool_cell(v: Any) -> bool:
+    """A cell the booleans step keeps as it stands: a real boolean, or the number 1 or 0."""
+    if isinstance(v, (bool, np.bool_)):
+        return True
+    return isinstance(v, (int, float, np.integer, np.floating)) and v in (0, 1)
+
+
+def _bool_cell_value(v: Any) -> Any:
+    return bool(v) if isinstance(v, (bool, np.bool_, int, float, np.integer, np.floating)) else v
 
 
 def _bool_candidate(col: pd.Series) -> bool:
@@ -1161,10 +1891,48 @@ _OP_TITLES = {
 
 @tool
 def suggest(df: pd.DataFrame) -> Table:
-    """What the data asks for: one row per proposed cleaning op with evidence (cells, columns, why) and a ``safe`` flag.
+    """List the cleaning steps a dataset needs, with the evidence for each, without changing anything.
 
-    Safe ops are applied by ``clean(df)``; the rest only by ``clean(df, "all")``
-    or by naming them. Read it the way you would read the IDE's banner.
+    This is the plan ``sc.clean`` works from. Every column is examined
+    once and each step that finds something to do gets a row. Steps marked
+    safe repair or type values without losing information; they are the
+    ones ``sc.clean(df)`` runs. The others change or remove data and run
+    only with ``sc.clean(df, "all")`` or when you name them.
+
+    Parameters
+    ----------
+    df : DataFrame
+        The dataset to examine. It is not changed.
+
+    Returns
+    -------
+    Table
+        One row per proposed step, with the columns
+
+        - ``op``: the step's name, as ``sc.clean`` takes it
+          (``"parse-dates"``);
+        - ``title``: the step in words;
+        - ``safe``: ``True`` when ``sc.clean(df)`` runs it by default;
+        - ``cells``: how much it would touch: cells for most steps, rows
+          for ``drop-duplicates``, columns for the steps that drop or
+          rename columns, label spellings for ``lowercase-categoricals``;
+        - ``columns``: the columns it would touch, separated by commas.
+          Empty for the steps that look at every text column or at whole
+          rows;
+        - ``why``: the evidence.
+
+        A step with nothing to do has no row, and at most one misspelt
+        label (``recode-value``) is proposed at a time. The note says how
+        many of the steps are safe; on clean data the table is empty and
+        the note says so.
+
+    Examples
+    --------
+    >>> plan = sc.suggest(sc.sample("dirty"))
+    >>> plan["op"].tolist()[:4]
+    ['fix-encoding', 'collapse-whitespace', 'missing-tokens', 'parse-numeric']
+    >>> plan.loc[plan["op"] == "parse-dates", "columns"].item()
+    'Joined Date'
     """
     ops = _analyse(df)
     rows = [{"op": o["op"], "title": _OP_TITLES[o["op"]], "safe": o["safe"], "cells": o["cells"],
@@ -1270,30 +2038,313 @@ def _rename(c: Any, snake_op: Optional[Dict[str, Any]]) -> Any:
     return c
 
 
+def _need_columns(df: pd.DataFrame, cols: Iterable[Any]) -> None:
+    have = list(df.columns)
+    for c in cols:
+        if c not in have:
+            near = difflib.get_close_matches(str(c), [str(h) for h in have], n=3, cutoff=0.6)
+            hint = f" Did you mean {', '.join(repr(n) for n in near)}?" if near else ""
+            raise KeyError(f"column {c!r} is not in the data.{hint} The columns are: {', '.join(map(str, have))}.")
+
+
+def _column_methods(column: Any, value: Any) -> List[Tuple[str, Any]]:
+    """One column's entry in a per-column plan as [(op, argument)]: a name, a list of names, or {name: argument}."""
+    if isinstance(value, str):
+        items: List[Tuple[Any, Any]] = [(value, None)]
+    elif isinstance(value, Mapping):
+        items = list(value.items())
+    elif isinstance(value, (list, tuple, set, frozenset)):
+        items = []
+        for v in value:
+            if isinstance(v, str):
+                items.append((v, None))
+            elif isinstance(v, Mapping):
+                items.extend(v.items())
+            else:
+                raise TypeError(f"column {column!r}: a cleaning method is a name (\"dates\") or a name with its setting ({{\"impute\": \"median\"}}); got {type(v).__name__}.")
+    else:
+        raise TypeError(f"column {column!r}: give a cleaning method name, a list of them, or {{name: setting}}; got {type(value).__name__}.")
+    out: List[Tuple[str, Any]] = []
+    for name, arg in items:
+        raw = str(name).strip().lower().replace("_", "-")
+        if raw in ("median", "mean", "mode") and arg is None:
+            op, arg = "impute-missing", raw
+        else:
+            op = _norm_op(str(name))
+        if op in _FRAME_OPS:
+            raise ValueError(f"{name!r} works on whole rows or on the whole table, so it cannot be given for one column ({column!r}). Run it on its own: clean(df, [{str(name)!r}]).")
+        out.append((op, arg))
+    return out
+
+
+def _as_list(arg: Any) -> List[Any]:
+    return [arg] if isinstance(arg, (str, bytes)) or not isinstance(arg, Iterable) else list(arg)
+
+
+def _apply_column_op(df: pd.DataFrame, col: Any, op: str, arg: Any) -> pd.DataFrame:
+    """Run one op on one column, with the setting it was given."""
+    if op == "fix-encoding":
+        return fix_encoding(df, [col])
+    if op == "trim":
+        return trim(df, [col])
+    if op == "collapse-whitespace":
+        return collapse_ws(df, [col])
+    if op == "missing-tokens":
+        return missing_tokens(df, [col], tokens=None if arg is None else [str(t) for t in _as_list(arg)])
+    if op == "recode-value":
+        if not isinstance(arg, Mapping) or not arg:
+            raise ValueError(f"column {col!r}: recode needs the values to replace, as {{old: new}}: {{{col!r}: {{\"recode\": {{\"Pendng\": \"Pending\"}}}}}}.")
+        for frm, to in arg.items():
+            df = recode(df, col, frm, to)
+        return df
+    if op == "standardise-booleans":
+        return booleans(df, [col])
+    if op == "parse-dates":
+        key = arg if isinstance(arg, bool) or arg is None else str(arg).strip().lower().replace("_", "-")
+        day_first = {None: None, True: True, False: False, "auto": None, "dmy": True, "day-first": True, "dayfirst": True,
+                     "mdy": False, "month-first": False, "monthfirst": False}.get(key, "?")
+        if day_first == "?":
+            raise ValueError(f"column {col!r}: dates take \"dmy\" (day first), \"mdy\" (month first) or \"auto\" (decided from the unambiguous cells); got {arg!r}.")
+        return parse_dates(df, [col], day_first=day_first)
+    if op == "parse-numeric":
+        return parse_numbers(df, [col])
+    if op == "coerce-numeric":
+        return coerce_numeric(df, [col])
+    if op == "replace-numeric-sentinels":
+        return sentinels(df, [col], values=None if arg is None else [float(v) for v in _as_list(arg)])
+    if op == "null-future-years":
+        return future_years(df, [col], max_year=None if arg is None else int(arg))
+    if op == "lowercase-categoricals":
+        return lowercase(df, [col])
+    if op == "cap-outliers":
+        return cap_outliers(df, [col], k=1.5 if arg is None else float(arg))
+    if op == "impute-missing":
+        if arg is None or (isinstance(arg, str) and arg.strip().lower() in _IMPUTE_STRATEGIES):
+            return impute(df, [col], strategy="auto" if arg is None else arg.strip().lower())
+        return impute(df, [col], strategy="value", value=arg)
+    raise KeyError(op)  # pragma: no cover
+
+
+def _cell_text(v: Any) -> str:
+    """A cell as written, so that retyping alone ("5" read as 5) does not count as a change."""
+    if isinstance(v, (bool, np.bool_)):
+        return "TRUE" if v else "FALSE"
+    if isinstance(v, (int, np.integer)):
+        return str(int(v))
+    if isinstance(v, (float, np.floating)):
+        return str(int(v)) if float(v).is_integer() and abs(v) < 1e15 else repr(float(v))
+    if isinstance(v, (datetime, np.datetime64)):
+        t = pd.Timestamp(v)
+        return t.strftime("%Y-%m-%d") if t == t.normalize() else t.isoformat(sep=" ")
+    return str(v)
+
+
+def _column_change(before: pd.Series, after: pd.Series) -> Tuple[int, int, int]:
+    """(cells whose written value changed, cells emptied, cells filled) between two versions of a column."""
+    bm, am = _missing_mask(before).to_numpy(), _missing_mask(after).to_numpy()
+    both = ~bm & ~am
+    b, a = before.to_numpy(dtype=object)[both], after.to_numpy(dtype=object)[both]
+    changed = sum(1 for x, y in zip(b, a) if _cell_text(x) != _cell_text(y)) if len(b) else 0
+    return int(changed), int((am & ~bm).sum()), int((bm & ~am).sum())
+
+
+def _why_unchanged(df: pd.DataFrame, col: Any, op: str, arg: Any) -> str:
+    c = df[col]
+    if op in ("cap-outliers", "replace-numeric-sentinels", "null-future-years") and (not pd.api.types.is_numeric_dtype(c) or pd.api.types.is_bool_dtype(c)):
+        return " The column does not hold numbers yet: give it \"numbers\" as well."
+    if op == "impute-missing" and (arg is None or arg == "auto"):
+        miss = _missing_mask(c)
+        if int(miss.sum()):
+            why = _impute_skip(c, c[~miss], int(miss.sum()))
+            if why:
+                return f" Left alone: {why}. Name a fill to insist, for example {{\"impute\": \"mode\"}} or {{\"impute\": 0}}."
+    return ""
+
+
+def _clean_columns(df: pd.DataFrame, spec: Mapping[Any, Any]) -> Tuple[pd.DataFrame, List[str]]:
+    """Apply a per-column plan {column: method(s)}: each column gets exactly what was asked, in the IDE's order."""
+    _need_columns(df, spec.keys())
+    plan = [(col, op, arg) for col, value in spec.items() for op, arg in _column_methods(col, value)]
+    out = df
+    notes: List[str] = []
+    for op in _COLUMN_OP_ORDER:
+        for col, o, arg in plan:
+            if o != op:
+                continue
+            before = out[col]
+            n_cols = out.shape[1]
+            out = _apply_column_op(out, col, op, arg)
+            changed, emptied, filled = _column_change(before, out[col])
+            setting = "" if arg is None else f" ({', '.join(f'{k!r} → {v!r}' for k, v in arg.items()) if isinstance(arg, Mapping) else ', '.join(_cell_text(v) for v in _as_list(arg))})"
+            parts = [f"{changed:,} cell(s) rewritten"] if changed else []
+            if emptied:
+                parts.append(f"{emptied:,} emptied")
+            if filled:
+                parts.append(f"{filled:,} filled" + (", was_missing indicator added" if out.shape[1] > n_cols else ""))
+            notes.append(f"{col}: {_OP_TITLES[op]}{setting}: " + (", ".join(parts) + "." if parts else "nothing to change." + _why_unchanged(out, col, op, arg)))
+    return out, notes
+
+
+def _write_back(full: pd.DataFrame, part: pd.DataFrame, cols: Sequence[Any]) -> pd.DataFrame:
+    """Put the cleaned columns back where they were; a column cleaning added (was_missing_*) follows the one it describes."""
+    chosen = set(cols)
+    part_cols = list(part.columns)
+    pieces: List[pd.Series] = []
+    for c in full.columns:
+        if c not in chosen:
+            pieces.append(full[c])
+            continue
+        i = part_cols.index(c)
+        pieces.append(part[c])
+        j = i + 1
+        while j < len(part_cols) and part_cols[j] not in chosen:
+            if part_cols[j] not in full.columns:
+                pieces.append(part[part_cols[j]])
+            j += 1
+    return pd.concat(pieces, axis=1)
+
+
 @tool
 def clean(
     df: pd.DataFrame,
-    ops: Union[None, str, Sequence[str]] = None,
+    ops: Union[None, str, Sequence[str], Mapping[Any, Any]] = None,
     *,
+    columns: Union[None, str, Sequence[str]] = None,
     passes: Optional[int] = None,
 ) -> Table:
-    """Clean a frame. ``clean(df)`` runs the safe ops once; ``clean(df, "all")`` runs everything until clean (≤ 8 passes).
+    """Clean a dataset: fix what is safe to fix, or everything, or the steps you name, on the whole table or column by column.
 
-    ``ops`` may also be a list of op names (aliases accepted: "dedupe",
-    "winsorize", "impute", "snake", "dates", "money" …). The returned
-    :class:`Table` notes list exactly what changed; nothing is printed.
+    There are four ways to say what to do, all through ``ops``:
+
+    - ``clean(df)`` runs the nine *safe* steps once. They repair and type
+      values without losing information.
+    - ``clean(df, "all")`` also runs the steps that change or remove data
+      (fill gaps, cap outliers, drop duplicates and so on) and repeats until
+      nothing is left to do, at most eight times.
+    - ``clean(df, ["dates", "numbers", "dedupe"])`` runs only the steps named.
+    - ``clean(df, {"paid": "numbers", "dob": "dates", "age": {"impute": "median"}})``
+      gives each column its own method. Every step named is applied to that
+      column whether or not ``suggest`` proposed it, and nothing else is
+      touched.
+
+    In the first three forms a step runs only where the data shows it is
+    needed (see ``suggest(df)`` for the plan and the evidence), and
+    ``columns`` limits it to the columns you list. Nothing is printed: the
+    notes on the result list exactly what changed.
+
+    Parameters
+    ----------
+    df : DataFrame
+        The dataset to clean. It is not modified; a cleaned copy is returned.
+    ops : str, list of str or dict, optional
+        What to do.
+
+        - ``None`` or ``"safe"`` (default): the safe steps, marked (safe) below.
+        - ``"all"``: every step, repeated until the data is clean.
+        - a step name or a list of them: only those steps.
+        - a dict ``{column: method}``: a method for each column. A method
+          is a step name, a list of step names, or ``{step: setting}`` for a
+          step that takes a setting (shown in brackets below).
+
+        The steps, with the short names that are also accepted:
+
+        - ``"fix-encoding"`` (safe; "encoding", "mojibake"): repair garbled
+          accents ("Ã©" to "é") and drop invisible characters.
+        - ``"trim"`` (safe; "strip", "whitespace"): remove spaces at the
+          start and end of text.
+        - ``"collapse-whitespace"`` (safe; "collapse"): turn runs of spaces
+          inside text into one space.
+        - ``"missing-tokens"`` (safe; "missing", "nulls"): empty the cells
+          that only say the value is missing ("N/A", "?", "-", "TBD",
+          "null"). [setting: your own list of markers]
+        - ``"standardise-booleans"`` (safe; "booleans", "bool"): turn yes /
+          no, Y / N, true / false, on / off into True / False.
+        - ``"parse-dates"`` (safe; "dates"): read dates written as text, in
+          mixed formats, as dates. [setting: "dmy" day first, "mdy" month
+          first, "auto" decided from the unambiguous cells (default)]
+        - ``"parse-numeric"`` (safe; "numbers", "money"): read numbers
+          written as text ("R 1,200.50", "12%", "(300)") as numbers.
+        - ``"coerce-numeric"`` (safe; "coerce"): in a number column with a
+          few text leftovers, keep the leading number ("6+" to 6) and empty
+          the rest.
+        - ``"replace-numeric-sentinels"`` (safe; "sentinels"): empty
+          placeholder numbers such as -999 or 9999 that stand far outside
+          the column's real values. [setting: the values to empty]
+        - ``"recode-value"`` ("recode", "typos"): replace a misspelt label
+          with the common spelling next to it. [setting, per column only:
+          ``{old: new}``]
+        - ``"null-future-years"`` ("future-years"): empty years later than
+          this year in a year column. [setting: the last year allowed]
+        - ``"lowercase-categoricals"`` ("lowercase", "lower"): lower-case a
+          text column whose values differ only by case (WEST, West, west).
+        - ``"cap-outliers"`` ("cap", "winsorize", "clip", "outliers"): pull
+          extreme numbers in to the Tukey fences, the quartiles plus or minus
+          k times the interquartile range. Nothing is dropped. [setting: k,
+          default 1.5]
+        - ``"impute-missing"`` ("impute", "fill", "fillna"): fill empty
+          cells and add a ``was_missing_<column>`` column marking them.
+          [setting: "median", "mean", "mode", "auto" (median for numbers,
+          the commonest value for text; default), or the value to fill
+          with. "median", "mean" and "mode" may be given as the method
+          itself]
+        - ``"drop-duplicates"`` ("dedupe", "duplicates"): drop rows that
+          repeat an earlier row exactly. Whole table only.
+        - ``"drop-empty-cols"`` ("empty"): drop columns more than 95 %
+          empty. Whole table only.
+        - ``"drop-constant-cols"`` ("constant"): drop columns holding a
+          single value. Whole table only.
+        - ``"rename-snake-case"`` ("snake", "headers"): rename the columns
+          to snake_case ("Customer Name" to customer_name). Whole table
+          only.
+    columns : str or list of str, optional
+        Limit the cleaning to these columns. The four whole-table steps are
+        left out. Not used with a dict in ``ops``, which names its own
+        columns.
+    passes : int, optional
+        How many times to analyse and clean again, since one fix can reveal
+        the next (a parsed number can show an outlier). Default 1, or 8 for
+        ``"all"``. Stops early when nothing is left or the same plan comes
+        back twice.
+
+    Returns
+    -------
+    Table
+        The cleaned dataset. ``result.notes`` lists every step taken with
+        the cells and columns it touched, then one closing line with the
+        shape before and after and what is still available.
+
+    Examples
+    --------
+    >>> df = sc.sample("dirty")
+    >>> sc.clean(df)                                        # the safe steps
+    >>> sc.clean(df, "all")                                 # everything, until clean
+    >>> sc.clean(df, ["dates", "numbers"], columns=["Joined Date", "premium_zar"])
+    >>> sc.clean(df, {"premium_zar": ["numbers", {"cap": 3}], "Region": "lowercase", "age": ["sentinels", "median"]})
     """
+    full = plain_frame(pd.DataFrame(df))  # the ops copy as they go
+    rows0, cols0 = full.shape
+    if isinstance(ops, Mapping):
+        if columns is not None:
+            raise ValueError("clean(df, {column: method}) already names its columns: leave columns= out.")
+        working, notes = _clean_columns(full, ops)
+        notes.append(f"{rows0:,}×{cols0} → {len(working):,}×{working.shape[1]} · {len(notes)} step(s) on {len(ops)} column(s), as asked.")
+        return Table(working, title=f"clean · {len(df):,} rows", notes=notes, stage="soft")
+    cols: Optional[List[Any]] = None
+    if columns is not None:
+        cols = list(dict.fromkeys(_as_list(columns)))
+        _need_columns(full, cols)
     if ops is None or (isinstance(ops, str) and ops.lower() in ("safe", "default", "recommended")):
         enabled: Optional[Set[str]] = set(SAFE_OPS)
         max_passes = passes or 1
     elif isinstance(ops, str) and ops.lower() in ("all", "everything", "*"):
-        enabled = None
+        enabled = None if cols is None else set(ALL_OPS) - set(_FRAME_OPS)
         max_passes = passes or AUTO_CLEAN_MAX_PASSES
     else:
         enabled = {_norm_op(o) for o in ([ops] if isinstance(ops, str) else ops)}
         max_passes = passes or 1
-    working = plain_frame(pd.DataFrame(df))  # the ops copy as they go
-    rows0, cols0 = working.shape
+        if cols is not None and enabled & set(_FRAME_OPS):
+            raise ValueError(f"{', '.join(sorted(enabled & set(_FRAME_OPS)))} work(s) on whole rows or on the whole table, so cannot be limited with columns=. Run it without columns=.")
+    working = full if cols is None else full[cols]
     notes: List[str] = []
     prev_sig = None
     outcome = "clean"
@@ -1314,13 +2365,20 @@ def clean(
     if outcome == "exhausted" and max_passes > 1:
         rem = [o for o in _analyse(working) if enabled is None or o["op"] in enabled]
         outcome = "clean" if not rem else "exhausted"
+    scope = "" if cols is None else f" in {', '.join(map(str, cols))}"
     if not notes:
-        notes.append("Nothing to clean.")
+        notes.append(f"Nothing to clean{scope}.")
+        if cols is not None:
+            working = full
     else:
-        remaining = _analyse(working)
+        remaining = [o for o in _analyse(working) if cols is None or o["op"] not in _FRAME_OPS]
         rem_enabled = [o for o in remaining if enabled is None or o["op"] in enabled]
         rem_other = [o for o in remaining if enabled is not None and o["op"] not in enabled]
+        if cols is not None:
+            working = _write_back(full, working, cols)
         shape = f"{rows0:,}×{cols0} → {len(working):,}×{working.shape[1]}"
+        if cols is not None:
+            shape += f" · limited to {', '.join(map(str, cols))}"
         if outcome == "stalled":
             notes.append(f"{shape} · stalled: the same plan came back twice, so the rest needs a human.")
         elif rem_enabled:

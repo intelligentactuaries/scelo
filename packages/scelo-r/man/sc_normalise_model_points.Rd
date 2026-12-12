@@ -7,18 +7,45 @@
 sc_normalise_model_points(df)
 }
 \arguments{
-\item{df}{A policy file.}
+\item{df}{A policy file or a model-point file, one row per policy or
+group.}
 }
 \value{
-A data frame with \code{policy_id} first.
+A data frame of the tidied model points, \code{policy_id} first, with
+whole-number \code{age_at_entry} and \code{policy_term}. An error if the file has
+no age at entry, sum assured or policy term column.
 }
 \description{
-\code{policy_id}, \code{age_at_entry}, \code{sex}, \code{sum_assured}, \code{policy_term},
-\code{duration_mth}, \code{premium_pp}, \code{policy_count} (plus \code{account_value} and
-\code{product} when present), found by exact lower-case alias. Sex becomes
-M / F; duration defaults to 0 and policy_count to 1; rows missing age /
-sum assured / term (or with non-positive values) are dropped; duplicate
-ids get a \verb{#k} suffix.
+Renames and tidies a policy file into the model-point columns lifelib
+expects.
+}
+\details{
+The columns are recognised by name (capitals ignored) and renamed; other
+columns are dropped:
+\itemize{
+\item \code{policy_id}, from \code{policy_id}, \code{policyid}, \code{policy}, \code{id},
+\code{model_point_id}, \code{mp_id} or \code{point_id}. Without one, ids \code{MP00001},
+\code{MP00002} and so on are made; a repeated id gets \verb{#1}, \verb{#2} added;
+\item \code{age_at_entry} (needed), from \code{age_at_entry}, \code{ageatentry}, \code{issue_age},
+\code{issueage} or \code{age};
+\item \code{sex}, from \code{sex} or \code{gender}: \code{F} for f, female, w, woman or 2, and \code{M}
+for anything else, or when there is no such column;
+\item \code{sum_assured} (needed), from \code{sum_assured}, \code{sumassured}, \code{sa},
+\code{face_amount}, \code{face}, \code{benefit} or \code{sum_insured};
+\item \code{policy_term} in years (needed), from \code{policy_term}, \code{policyterm},
+\code{term}, \code{term_years} or \code{policy_term_years};
+\item \code{duration_mth}, the months already in force, from \code{duration_mth},
+\code{durationmth}, \code{duration_months}, \code{duration}, \code{dur_mth} or
+\code{elapsed_mth}; 0 without one;
+\item \code{premium_pp}, the premium per policy, from \code{premium_pp}, \code{premiumpp},
+\code{premium}, \code{monthly_premium}, \code{prem}, \code{annual_premium} or
+\code{premium_pp_pa}; kept as given, and left out when the file has none;
+\item \code{policy_count}, from \code{policy_count}, \code{policycount}, \code{count}, \code{lives} or
+\code{weight}; 1 without one;
+\item \code{account_value} and \code{product}, kept when the file has them.
+}
+
+A row with a missing or non-positive age, sum assured or term is dropped.
 }
 \examples{
 head(sc_normalise_model_points(sc_sample("lifelib-mp")))

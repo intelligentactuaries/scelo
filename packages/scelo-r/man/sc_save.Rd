@@ -9,15 +9,38 @@ sc_save(df, path, ...)
 \arguments{
 \item{df}{A data frame or \code{scelo_table}.}
 
-\item{path}{Destination.}
+\item{path}{Where to write it. The extension decides the format:
+\itemize{
+\item \code{.csv}: comma-separated text, no row names, missing values as empty
+cells.
+\item \code{.tsv}: the same, tab-separated.
+\item \code{.txt}: the same as \code{.csv} (comma-separated).
+\item \code{.rds}: the R object itself with \code{\link[=saveRDS]{saveRDS()}}, Scelo attributes
+included.
+\item \code{.json}: a JSON array with one object per row (needs the jsonlite
+package).
+\item \code{.md}: a Markdown table. For a \code{scelo_table} the title, basis, notes
+and provenance line are written with it (see \code{\link[=sc_markdown]{sc_markdown()}}).
+\item \code{.html}, \code{.htm}: the same block as a self-contained HTML page.
+}
 
-\item{...}{Passed to the writer.}
+Any other extension is an error.}
+
+\item{...}{Passed to the writer: \code{\link[utils:write.table]{utils::write.table()}} for \code{.csv},
+\code{.tsv} and \code{.txt}, \code{\link[=saveRDS]{saveRDS()}} for \code{.rds}. Not used for the other
+formats.}
 }
 \value{
 The path, invisibly.
 }
 \description{
-\code{.csv} \code{.tsv} \code{.rds} \code{.json} (needs jsonlite) \code{.md} \code{.html}; notes and
-basis of a \code{scelo_table} go into \code{.md} / \code{.html}. Writes atomically
-(\verb{<file>.partial} then rename).
+Writes a data frame or a \code{scelo_table} to a file, in the format its
+extension names. The file is written under a temporary name
+(\verb{<file>.partial}) and renamed when complete, so a failed write never
+leaves a half-written file in place of a good one. Missing folders in the
+path are created.
+}
+\examples{
+p <- sc_save(sc_sample("claims"), file.path(tempdir(), "claims.csv"))
+file.exists(p)
 }

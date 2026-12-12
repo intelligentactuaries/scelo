@@ -7,28 +7,59 @@
 sc_fairness_audit(df, pred, protected, legitimate)
 }
 \arguments{
-\item{df}{A data frame.}
+\item{df}{A data frame with one row per case.}
 
-\item{pred}{Prediction column.}
+\item{pred}{Numeric column holding the prediction to audit (a premium, a
+rate, a score).}
 
-\item{protected}{Protected-attribute column (numeric or 0/1).}
+\item{protected}{Numeric column holding the protected attribute: a 0 / 1
+indicator of group membership, or a numeric stand-in. A text column
+raises an error that shows how to make the indicator.}
 
-\item{legitimate}{Character vector of legitimate rating-factor columns.}
+\item{legitimate}{Character vector of numeric columns that may properly
+drive the prediction (age, sum assured, claims history).}
 }
 \value{
-A \code{scelo_table} with rows \code{before} and \code{after}: \code{stage},
-\code{alignment}, \code{disparity}, \code{fit_to_legitimate}.
+A \code{scelo_table} with two rows, \code{before} and \code{after} mitigation,
+and columns \code{stage}, \code{alignment}, \code{disparity} and \code{fit_to_legitimate}
+as defined above. The basis names the legitimate factors and the number
+of rows used. The \code{mitigated} attribute holds the mitigated prediction,
+named by the rows used.
 }
 \description{
-How much of a prediction's variation beyond the legitimate factors aligns
-with a protected attribute. \code{pred} is residualised on \code{legitimate} (OLS);
-\code{alignment} = corr(residual, protected)^2 * var(residual) / var(pred);
-\code{disparity} = standardised mean gap in \code{pred} between the protected median
-split; \code{fit_to_legitimate} the R-squared of \code{pred} against its legitimate
-fit. The \code{after} row replaces \code{pred} with its legitimate fit plus the
-residual orthogonalised to the protected attribute; that mitigated
-prediction is the \code{mitigated} attribute of the result (named by the rows
-used).
+Tests a prediction for indirect discrimination: how much of what the
+legitimate rating factors do not explain lines up with a protected
+attribute.
+}
+\details{
+A model can discriminate indirectly: it never sees the protected
+attribute (sex, race, disability) but leans on other inputs that stand in
+for it. This audit looks for that in the predictions themselves:
+\enumerate{
+\item \code{pred} is regressed on the \code{legitimate} factors by ordinary least
+squares (OLS). The fitted part is what those factors explain; the
+residual is everything else in the prediction.
+\item \code{alignment} = corr(residual, protected)^2 * var(residual) / var(pred):
+the share of the prediction's variance that is both unexplained by the
+legitimate factors and in line with the protected attribute. 0 means
+the unexplained part has nothing to do with it.
+\item \code{disparity} = the absolute gap in mean prediction between the rows at
+or above the median of \code{protected} and the rows below it, divided by
+the standard deviation of the prediction. For a 0 / 1 indicator that
+is the gap between the two groups in standard deviations.
+\item \code{fit_to_legitimate} says how closely the prediction follows its
+legitimate fit: 1 - sum((prediction - fit)^2) / sum((fit - mean
+fit)^2), so 1 means identical.
+}
+
+The \code{after} row repeats the three figures for a mitigated prediction: the
+legitimate fit plus the residual with its straight-line dependence on the
+protected attribute taken out. Alignment falls to zero by construction;
+the row shows what disparity is left and how closely the mitigated
+prediction follows the legitimate fit.
+
+Rows with a missing value in any of the columns are left out; at least 10
+complete rows are needed.
 }
 \examples{
 set.seed(1)

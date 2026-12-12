@@ -10,21 +10,38 @@ sc_ldf(tri, average = "volume", n_periods = NULL, tail_factor = 1)
 sc_cdf(tri, average = "volume", n_periods = NULL, tail_factor = 1)
 }
 \arguments{
-\item{tri}{A triangle, numeric matrix or long claims file.}
+\item{tri}{A triangle (see \code{\link[=sc_triangle]{sc_triangle()}} and \code{\link[=sc_from_wide]{sc_from_wide()}}), a numeric
+matrix, or a long claims file, which is turned into a triangle first. An
+incremental triangle is accumulated first.}
 
-\item{average}{\code{"volume"} (weighted), \code{"simple"} or \code{"regression"}.}
+\item{average}{How each link ratio (the factor from one development lag to
+the next) is averaged over the origins: \code{"volume"} (the default), the
+volume-weighted classical chain-ladder factor f_k = Σ C(o,k+1) / Σ C(o,k);
+\code{"simple"}, the plain mean of the individual ratios C(o,k+1) / C(o,k);
+or \code{"regression"}, least squares through the origin,
+Σ C(o,k)·C(o,k+1) / Σ C(o,k)². Any other value is refused.}
 
-\item{n_periods}{Use only the latest \code{n_periods} origins per factor.}
+\item{n_periods}{Use only the latest \code{n_periods} origins that have both
+cells for each factor (for example 3 for a three-year average). Left
+\code{NULL}, all origins are used.}
 
-\item{tail_factor}{Tail factor beyond the last observed lag.}
+\item{tail_factor}{Factor for development beyond the last lag of the
+triangle (1 = the oldest origin is fully developed). \code{\link[=sc_tail]{sc_tail()}}
+estimates one from the pattern of the link ratios.}
 }
 \value{
-A named numeric vector (\verb{0→1}, ..., \code{tail} for \code{sc_ldf()}; the lags for \code{sc_cdf()}).
+A named numeric vector. \code{sc_ldf()}: one factor per development
+step (\verb{0→1}, \verb{1→2}, ...) and a last entry \code{tail} holding \code{tail_factor}.
+\code{sc_cdf()}: named by development lag, the factor to ultimate from that
+lag (the last lag carries \code{tail_factor}).
 }
 \description{
-\code{sc_ldf()} gives the selected link ratios f_k (\code{average} = volume /
-simple / regression; \code{n_periods} = latest n origins only) with a tail;
-\code{sc_cdf()} the cumulative factors to ultimate, one per development lag.
+\code{sc_ldf()} selects the loss development factors (LDFs, also called link
+ratios) of a triangle: factor f_k takes a cumulative amount from lag k to
+lag k+1. \code{sc_cdf()} computes the cumulative development factors (CDFs):
+CDF_k is the product of the LDFs from lag k onward, tail included, so
+ultimate = latest amount × CDF at the origin's latest lag, and 1 / CDF is
+the share already developed.
 }
 \examples{
 tri <- sc_triangle(sc_sample("claims"))

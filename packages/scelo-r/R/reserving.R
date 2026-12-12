@@ -130,27 +130,49 @@
 
 #' Origin × development triangle from a long claims file
 #'
-#' Rows are summed per (origin, lag), the columns inferred by alias when not
-#' given. `dev` is an integer lag column; or give `payment` (a calendar
-#' period) and lag = payment − origin. Input rows are INCREMENTAL amounts by
-#' default and are accumulated along development (`cumulative = TRUE`); pass
-#' `incremental_input = FALSE` when the file already holds cumulative
-#' figures. Cells beyond the latest observed diagonal are `NA`; cells inside
-#' it with no claims are 0.
+#' Builds an origin × development triangle (a run-off triangle) from a long
+#' claims file, one row per payment or movement. Each row's amount is added
+#' into the cell for its origin period and its development lag (the number of
+#' periods from the origin to the payment). Rows are read as INCREMENTAL
+#' amounts by default and are accumulated along development. Cells after the
+#' latest observed diagonal are `NA`; cells inside it with no claims are 0.
+#' The engine works on development periods only: it never works development
+#' out from calendar dates.
 #'
 #' The result is a `scelo_table` with the origins as rownames and the
 #' development lags as column names (`"0"`, `"1"`, ...), carrying the
-#' attributes `scelo_triangle = TRUE` and `cumulative`. A triangle passed in
-#' is returned unchanged.
+#' attributes `scelo_triangle = TRUE` and `cumulative`.
 #'
-#' @param df A long claims data frame (or an existing triangle).
-#' @param origin Origin-period column (inferred: origin, accident_year, ay, ...).
-#' @param dev Development-lag column (inferred: dev, lag, development_period, ...).
-#' @param value Amount column (inferred: paid, incurred, amount, ...).
-#' @param payment Calendar-period column used when there is no lag column.
-#' @param cumulative Return a cumulative (`TRUE`) or incremental triangle.
-#' @param incremental_input Whether the input rows are incremental amounts.
-#' @return A `scelo_table` triangle.
+#' @param df The claims file, a data frame with one row per amount. A triangle
+#'   made by `sc_triangle()` or [sc_from_wide()] is returned unchanged.
+#' @param origin Name of the column holding the origin period (accident,
+#'   underwriting or policy year): a whole-number year, a date, or text that
+#'   starts with a four-digit year. Left `NULL`, the first column named like
+#'   `origin`, `origin_year`, `accident_year`, `ay`, `uw_year` or
+#'   `underwriting_year` is used.
+#' @param dev Name of the column holding the development lag as a whole
+#'   number of periods (0 = the origin period itself). Left `NULL`, the first
+#'   column named like `development`, `dev`, `dev_period`,
+#'   `development_year`, `lag` or `delay` is used; if the file has none,
+#'   `payment` is used instead.
+#' @param value Name of the column holding the amount to sum. Left `NULL`,
+#'   the first column named like `paid`, `incurred`, `paid_amount`, `claims`,
+#'   `amount` or `loss` is used, in that order: a file with both `paid` and
+#'   `incurred` gives a paid triangle unless you pass `value = "incurred"`.
+#' @param payment Name of the column holding the calendar period of the
+#'   payment, for a file with no lag column: lag = payment period − origin
+#'   period. Left `NULL`, columns named like `payment_year`, `calendar_year`
+#'   or `paid_year` are tried.
+#' @param cumulative `TRUE` (the default) returns a cumulative triangle (each
+#'   cell is the total up to that lag); `FALSE` returns an incremental one
+#'   (the amount in that lag alone).
+#' @param incremental_input `TRUE` (the default) when each row of the file is
+#'   the amount for its own period (the usual transaction extract); `FALSE`
+#'   when the file already holds cumulative figures per origin and lag.
+#' @return A `scelo_table` triangle: one row per origin period (rownames),
+#'   one column per development lag (`"0"`, `"1"`, ...). The notes say how
+#'   many rows were summed, how many were skipped (unreadable origin, lag or
+#'   amount, or a negative lag) and where the lag came from.
 #' @examples
 #' tri <- sc_triangle(sc_sample("claims"))
 #' tri
@@ -201,16 +223,26 @@ sc_triangle <- function(df, origin = NULL, dev = NULL, value = NULL, payment = N
 
 #' Wrap an already-wide triangle
 #'
-#' Rows are origins, columns are development lags 0 .. n−1. A matrix (or a
-#' list of row vectors) takes its origins from `origins`, its rownames or
-#' 0 .. n−1; a data frame keeps its column labels when they are integers
-#' (`"dev 1"` reads as 1) and otherwise relabels them 0 .. n−1, and a column
-#' named like an origin (`origin`, `accident_year`, ...) supplies the origins.
+#' Marks a triangle you already hold in wide form (one row per origin, one
+#' column per development lag) as a Scelo triangle. Use it when the triangle
+#' comes from a spreadsheet or a matrix rather than from a long claims file
+#' (for that, use [sc_triangle()]). The figures are not changed; the result
+#' is what [sc_chain_ladder()], [sc_mack()], [sc_bf()], [sc_cape_cod()] and
+#' [sc_bootstrap()] take.
 #'
-#' @param data A numeric matrix, list of rows or data frame.
-#' @param origins Origin labels, one per row.
-#' @param cumulative Whether the figures are cumulative.
-#' @return A `scelo_table` triangle.
+#' @param data The figures, `NA` in the cells that are not yet observed: a
+#'   numeric matrix, a list of row vectors, or a data frame. A data frame
+#'   keeps its column labels when every one is a whole number (`"dev 1"`
+#'   reads as 1) and is otherwise relabelled 0, 1, 2, ... in order; a column
+#'   named like an origin (`origin`, `accident_year`, ...) supplies the
+#'   origin labels and is taken out of the figures.
+#' @param origins Origin labels, one per row. Left `NULL`, they come from the
+#'   data frame's origin column or rownames, the matrix's rownames, or
+#'   0, 1, 2, ...
+#' @param cumulative States what the figures are: `TRUE` (the default) for
+#'   cumulative amounts, `FALSE` for incremental ones. Nothing is converted.
+#' @return A `scelo_table` triangle (rownames: origins; columns: development
+#'   lags `"0"`, `"1"`, ...).
 #' @examples
 #' sc_from_wide(rbind(c(100, 150, 175), c(110, 160, NA), c(120, NA, NA)), origins = 2019:2021)
 #' @export
@@ -242,13 +274,21 @@ sc_from_wide <- function(data, origins = NULL, cumulative = TRUE) {
 
 #' Cumulative and incremental triangles
 #'
-#' `sc_is_cumulative()` reads the triangle's `cumulative` attribute, or for a
-#' plain matrix checks that no row ever decreases. `sc_to_incremental()` and
-#' `sc_to_cumulative()` convert (and return the input unchanged when it is
-#' already in that form).
+#' `sc_is_cumulative()` tells whether a triangle holds cumulative amounts
+#' (each cell is the total up to that lag) or incremental ones (the amount in
+#' that lag alone). `sc_to_incremental()` converts a cumulative triangle to
+#' an incremental one, and `sc_to_cumulative()` the other way, by taking
+#' differences or running totals along development.
 #'
-#' @param tri A triangle (see [sc_triangle()]) or a numeric matrix.
-#' @return A logical for `sc_is_cumulative()`; a triangle otherwise.
+#' @param tri A triangle: rows are origin periods, columns are development
+#'   lags, `NA` where a cell is not yet observed. One made by [sc_triangle()]
+#'   or [sc_from_wide()] answers from the form it was built in; a plain data
+#'   frame or matrix is judged cumulative when no row ever decreases from one
+#'   lag to the next.
+#' @return `sc_is_cumulative()`: `TRUE` for cumulative, `FALSE` for
+#'   incremental. `sc_to_incremental()` and `sc_to_cumulative()`: a
+#'   `scelo_table` triangle in the form asked for (the input itself when it
+#'   is already in that form).
 #' @examples
 #' tri <- sc_triangle(sc_sample("claims"))
 #' sc_is_cumulative(tri)
@@ -279,9 +319,13 @@ sc_to_cumulative <- function(tri) {
 
 #' Latest diagonal
 #'
-#' The latest cumulative value per origin (the paid-to-date).
-#' @param tri A triangle or numeric matrix.
-#' @return A named numeric vector, one value per origin.
+#' Reads the latest diagonal of a triangle: the most recent cumulative amount
+#' of each origin (the paid- or incurred-to-date).
+#' @param tri A triangle (see [sc_triangle()] and [sc_from_wide()]), a numeric
+#'   matrix, or a long claims file, which is turned into a triangle first. An
+#'   incremental triangle is accumulated first.
+#' @return A named numeric vector, one value per origin (`NA` for an origin
+#'   with no observed cell).
 #' @examples
 #' sc_latest_diagonal(sc_triangle(sc_sample("claims")))
 #' @export
@@ -296,6 +340,8 @@ sc_latest_diagonal <- function(tri) {
 
 # Age-to-age factors with Mack's σ² and the column volumes S_k.
 .sc_factors <- function(C, average = "volume", n_periods = NULL) {
+  average <- tolower(as.character(average)[1])
+  if (!average %in% c("volume", "simple", "regression")) stop(sprintf("average must be one of 'volume', 'simple', 'regression', not '%s'", average), call. = FALSE)
   n_d <- ncol(C)
   m <- max(n_d - 1L, 0L)
   f <- rep(1, m)
@@ -349,10 +395,18 @@ sc_latest_diagonal <- function(tri) {
 
 #' Age-to-age factors
 #'
-#' One row per origin plus the volume-weighted and simple averages; columns
-#' are the development steps (`0→1`, `1→2`, ...).
-#' @param tri A triangle, numeric matrix or long claims file.
-#' @return A `scelo_table` (rownames: origins, then `volume-weighted` and `simple average`).
+#' Tabulates the age-to-age (ATA) factors of a triangle: for each origin, the
+#' ratio of each cumulative amount to the one a lag earlier,
+#' C(o,k+1) / C(o,k). The individual ratios show how each origin developed;
+#' the two average rows under them are the link ratios a chain ladder would
+#' select.
+#' @param tri A triangle (see [sc_triangle()] and [sc_from_wide()]), a numeric
+#'   matrix, or a long claims file, which is turned into a triangle first. An
+#'   incremental triangle is accumulated first.
+#' @return A `scelo_table` with one row per origin (rownames) and one column
+#'   per development step (`0→1`, `1→2`, ...), `NA` where either cell is
+#'   missing or the earlier one is 0, followed by the rows `volume-weighted`
+#'   (Σ C(o,k+1) / Σ C(o,k)) and `simple average` (the mean of the ratios).
 #' @examples
 #' sc_ata(sc_triangle(sc_sample("claims")))
 #' @export
@@ -372,14 +426,31 @@ sc_ata <- function(tri) {
 
 #' Link ratios and cumulative development factors
 #'
-#' `sc_ldf()` gives the selected link ratios f_k (`average` = volume /
-#' simple / regression; `n_periods` = latest n origins only) with a tail;
-#' `sc_cdf()` the cumulative factors to ultimate, one per development lag.
-#' @param tri A triangle, numeric matrix or long claims file.
-#' @param average `"volume"` (weighted), `"simple"` or `"regression"`.
-#' @param n_periods Use only the latest `n_periods` origins per factor.
-#' @param tail_factor Tail factor beyond the last observed lag.
-#' @return A named numeric vector (`0→1`, ..., `tail` for `sc_ldf()`; the lags for `sc_cdf()`).
+#' `sc_ldf()` selects the loss development factors (LDFs, also called link
+#' ratios) of a triangle: factor f_k takes a cumulative amount from lag k to
+#' lag k+1. `sc_cdf()` computes the cumulative development factors (CDFs):
+#' CDF_k is the product of the LDFs from lag k onward, tail included, so
+#' ultimate = latest amount × CDF at the origin's latest lag, and 1 / CDF is
+#' the share already developed.
+#' @param tri A triangle (see [sc_triangle()] and [sc_from_wide()]), a numeric
+#'   matrix, or a long claims file, which is turned into a triangle first. An
+#'   incremental triangle is accumulated first.
+#' @param average How each link ratio (the factor from one development lag to
+#'   the next) is averaged over the origins: `"volume"` (the default), the
+#'   volume-weighted classical chain-ladder factor f_k = Σ C(o,k+1) / Σ C(o,k);
+#'   `"simple"`, the plain mean of the individual ratios C(o,k+1) / C(o,k);
+#'   or `"regression"`, least squares through the origin,
+#'   Σ C(o,k)·C(o,k+1) / Σ C(o,k)². Any other value is refused.
+#' @param n_periods Use only the latest `n_periods` origins that have both
+#'   cells for each factor (for example 3 for a three-year average). Left
+#'   `NULL`, all origins are used.
+#' @param tail_factor Factor for development beyond the last lag of the
+#'   triangle (1 = the oldest origin is fully developed). [sc_tail()]
+#'   estimates one from the pattern of the link ratios.
+#' @return A named numeric vector. `sc_ldf()`: one factor per development
+#'   step (`0→1`, `1→2`, ...) and a last entry `tail` holding `tail_factor`.
+#'   `sc_cdf()`: named by development lag, the factor to ultimate from that
+#'   lag (the last lag carries `tail_factor`).
 #' @examples
 #' tri <- sc_triangle(sc_sample("claims"))
 #' sc_ldf(tri)
@@ -410,16 +481,37 @@ sc_cdf <- function(tri, average = "volume", n_periods = NULL, tail_factor = 1) {
 
 #' Reserving results
 #'
-#' Every reserving method returns a `scelo_reserving` list: `method`, `table`
-#' (the per-origin `scelo_table` with an `origin` column and a `total` row),
-#' `ibnr`, `ultimate`, `latest`, `factors`, `cdf`, `se`, `cv` and `detail`.
-#' Printing shows the headline line then the table; `summary()` gives a
-#' one-row data frame (method, latest, ultimate, ibnr and, where the method
-#' has one, se and cv).
+#' Holds what a reserving method returns: the per-origin table and the book
+#' totals. [sc_chain_ladder()], [sc_mack()], [sc_bf()], [sc_cape_cod()] and
+#' [sc_bootstrap()] all return a `scelo_reserving` list with these elements:
+#'
+#' - `method`: `"chain-ladder"`, `"mack"`, `"bornhuetter-ferguson"`,
+#'   `"cape-cod"` or `"bootstrap"`;
+#' - `table`: a `scelo_table` with one row per origin and a `total` row:
+#'   `origin`, `latest` (cumulative amount to date), `cdf` (cumulative
+#'   development factor to ultimate at the origin's latest lag),
+#'   `pct_developed` (1 / cdf), `ultimate`, `ibnr`, plus the method's own
+#'   columns;
+#' - `ibnr`: the total reserve, ultimate − latest summed over the origins;
+#' - `ultimate`, `latest`: the totals of the ultimates and of the latest
+#'   diagonal;
+#' - `factors`: the selected link ratios, one per development step;
+#' - `cdf`: the cumulative development factors to ultimate, one per lag;
+#' - `se`, `cv`: the standard error of the total reserve and its coefficient
+#'   of variation (se / ibnr), for the methods that give one (Mack,
+#'   bootstrap), otherwise `NULL`;
+#' - `detail`: the method's working figures (see each method).
+#'
+#' IBNR (incurred but not reported) here means ultimate minus the latest
+#' diagonal: on a paid triangle that is the whole outstanding reserve, on an
+#' incurred triangle it is the pure IBNR. Printing shows a headline, then
+#' the table; `summary()` gives the headline figures as a one-row data frame.
 #'
 #' @param x,object A `scelo_reserving` result.
 #' @param ... Passed on to the table's print method; ignored by `summary()`.
-#' @return `print()` returns `x` invisibly; `summary()` a one-row data frame.
+#' @return `print()` returns `x` invisibly; `summary()` a one-row data frame
+#'   with `method`, `latest`, `ultimate`, `ibnr` and, where the method has
+#'   one, `se` and `cv`.
 #' @name scelo_reserving
 #' @examples
 #' cl <- sc_chain_ladder(sc_sample("claims"))
@@ -467,13 +559,33 @@ summary.scelo_reserving <- function(object, ...) {
 
 #' Chain ladder
 #'
-#' Volume-weighted link ratios, CDF to ultimate, IBNR = ultimate − latest.
-#' A long claims file is turned into a triangle first.
-#' @param tri A triangle (see [sc_triangle()]), numeric matrix or long claims file.
-#' @param average `"volume"` (weighted), `"simple"` or `"regression"` link ratios.
-#' @param n_periods Use only the latest `n_periods` origins per factor.
-#' @param tail_factor Tail factor beyond the last observed lag.
-#' @return A [scelo_reserving] result (method `"chain-ladder"`).
+#' Projects a triangle to ultimate with the chain-ladder method and gives the
+#' reserve per origin. The link ratio of each development step is averaged
+#' over the origins, the ratios are multiplied into a cumulative development
+#' factor (CDF) per lag, and each origin's ultimate is its latest cumulative
+#' amount times the CDF at its latest lag. The reserve, shown as IBNR
+#' (incurred but not reported), is ultimate − latest.
+#' @param tri The triangle (see [sc_triangle()] and [sc_from_wide()]),
+#'   cumulative or incremental, or a numeric matrix with origins in rows and
+#'   development lags in columns. A long claims file is also accepted: it is
+#'   turned into a triangle first with `sc_triangle(tri)` and its inferred
+#'   columns.
+#' @param average How each link ratio (the factor from one development lag to
+#'   the next) is averaged over the origins: `"volume"` (the default), the
+#'   volume-weighted classical chain-ladder factor f_k = Σ C(o,k+1) / Σ C(o,k);
+#'   `"simple"`, the plain mean of the individual ratios C(o,k+1) / C(o,k);
+#'   or `"regression"`, least squares through the origin,
+#'   Σ C(o,k)·C(o,k+1) / Σ C(o,k)². Any other value is refused.
+#' @param n_periods Use only the latest `n_periods` origins that have both
+#'   cells for each link ratio. Left `NULL`, all origins are used.
+#' @param tail_factor Factor for development beyond the last lag of the
+#'   triangle (1 = the oldest origin is fully developed). [sc_tail()]
+#'   estimates one from the pattern of the link ratios.
+#' @return A [scelo_reserving] result (method `"chain-ladder"`). Its `table`
+#'   has one row per origin and a `total` row, with `origin`, `latest`,
+#'   `cdf`, `pct_developed`, `ultimate` and `ibnr`; `factors` holds the link
+#'   ratios, `cdf` the factors to ultimate, and `detail` Mack's `sigma2` and
+#'   the column volumes `S`.
 #' @examples
 #' sc_chain_ladder(sc_sample("claims"))
 #' @export
@@ -494,15 +606,24 @@ sc_chain_ladder <- function(tri, average = "volume", n_periods = NULL, tail_fact
 
 #' Mack chain ladder
 #'
-#' Mack (1993): the chain-ladder point estimate with the full MSE (process +
-#' parameter error and the inter-origin covariance term).
-#' σ̂²_k = Σ C(o,k)(C(o,k+1)/C(o,k) − f̂_k)² / (n_k − 1); the last σ² uses
-#' Mack's extrapolation min(σ⁴_(k−1)/σ²_(k−2), σ²_(k−2), σ²_(k−1)).
-#' Per-origin MSE and the total with the covariance term; SE = √MSE,
-#' CV = SE / IBNR.
+#' Runs the chain ladder with Mack's (1993) standard error: the same reserve,
+#' plus how uncertain it is. The point estimate is the chain ladder's. The
+#' mean squared error (MSE) of each origin's reserve adds process error and
+#' parameter (estimation) error; the total also carries the covariance
+#' between origins that share the same estimated factors. SE (standard
+#' error) = √MSE and CV (coefficient of variation) = SE / IBNR (incurred but
+#' not reported, the reserve).
+#'
+#' σ̂²_k = Σ C(o,k)(C(o,k+1)/C(o,k) − f̂_k)² / (n_k − 1); where a step has
+#' fewer than two observations σ² uses Mack's extrapolation
+#' min(σ⁴_(k−1)/σ²_(k−2), σ²_(k−2), σ²_(k−1)). Mack's formula is derived for
+#' `average = "volume"`; the tail factor adds no variance of its own.
 #' @inheritParams sc_chain_ladder
-#' @return A [scelo_reserving] result (method `"mack"`) with `se`, `cv` and
-#'   `detail$mse_by_origin`.
+#' @return A [scelo_reserving] result (method `"mack"`). Its `table` has the
+#'   chain-ladder columns plus `se` (standard error of the reserve) and `cv`
+#'   (se / ibnr); `se` and `cv` on the result are the total's, and `detail`
+#'   holds `sigma2`, the column volumes `S` and `mse_by_origin`. ±1.96 × SE
+#'   is a normal-approximation interval, not a tail quantile.
 #' @examples
 #' sc_mack(sc_sample("claims"))
 #' @export
@@ -568,16 +689,29 @@ sc_mack <- function(tri, average = "volume", tail_factor = 1) {
 
 #' Bornhuetter–Ferguson
 #'
-#' Reserve = a-priori ultimate × (1 − 1/CDF). The a-priori ultimate per
-#' origin comes from, in order: `apriori` (a number, a per-origin vector, or
-#' a chain-ladder result whose ultimates seed it), `premium × elr`, or the
-#' book-average chain-ladder ultimate (the IDE's standalone default: a flat
-#' ELR would cancel back to CL).
+#' Reserves a triangle with the Bornhuetter-Ferguson (BF) method: an a-priori
+#' ultimate times the share still to develop. Reserve = a-priori ultimate ×
+#' (1 − 1/CDF), where CDF is the chain-ladder cumulative development factor
+#' at the origin's latest lag, so 1 − 1/CDF is the share of the ultimate not
+#' yet reported. Unlike the chain ladder, the reserve does not move with the
+#' latest diagonal, which steadies the young origins. The a-priori ultimate
+#' per origin is taken from the first of these that is given: `apriori`;
+#' `premium` × `elr`; otherwise the average chain-ladder ultimate of the
+#' book, the same for every origin.
 #' @inheritParams sc_chain_ladder
-#' @param apriori A number, a vector (one per origin) or a [scelo_reserving] result.
-#' @param premium Premium per origin (used with `elr`).
-#' @param elr Expected loss ratio applied to `premium`.
-#' @return A [scelo_reserving] result (method `"bornhuetter-ferguson"`).
+#' @param apriori The a-priori (expected) ultimate: one number used for every
+#'   origin; a vector with one value per origin, oldest first; or the result
+#'   of another method (for example `sc_chain_ladder(tri)`), whose per-origin
+#'   ultimates are used.
+#' @param premium Premium per origin, oldest first. Used only together with
+#'   `elr`.
+#' @param elr Expected loss ratio (ELR) as a fraction (0.7 = 70 %): the
+#'   a-priori ultimate is `premium` × `elr`.
+#' @return A [scelo_reserving] result (method `"bornhuetter-ferguson"`). Its
+#'   `table` has the chain-ladder columns plus `apriori` (the a-priori
+#'   ultimate used) and `pct_unreported` (1 − 1/cdf); here `ultimate` =
+#'   latest + reserve. The basis line names where the a-priori came from; so
+#'   does `detail$apriori_source`.
 #' @examples
 #' tri <- sc_triangle(sc_sample("claims"))
 #' sc_bf(tri, apriori = sc_chain_ladder(tri))
@@ -621,11 +755,18 @@ sc_bf <- function(tri, apriori = NULL, premium = NULL, elr = NULL, average = "vo
 
 #' Cape Cod
 #'
-#' Stanard–Bühlmann: ELR = Σ latest / Σ (premium × %developed), then
-#' Bornhuetter–Ferguson with that ELR.
+#' Reserves a triangle with the Cape Cod (Stanard-Bühlmann) method: one loss
+#' ratio for the whole book, estimated from the triangle itself. The expected
+#' loss ratio (ELR) is the claims to date over the premium "used up" so far:
+#' ELR = Σ latest / Σ (premium / CDF), where CDF is the chain-ladder
+#' cumulative development factor at each origin's latest lag. The reserve is
+#' then Bornhuetter-Ferguson's with that ratio: premium × ELR × (1 − 1/CDF).
 #' @inheritParams sc_chain_ladder
-#' @param premium Premium per origin.
-#' @return A [scelo_reserving] result (method `"cape-cod"`) with `detail$elr`.
+#' @param premium Premium per origin, oldest first, one value per row of the
+#'   triangle.
+#' @return A [scelo_reserving] result (method `"cape-cod"`). Its `table` has
+#'   the chain-ladder columns plus `premium` and `used_premium` (premium /
+#'   cdf); the basis line and `detail$elr` give the loss ratio found.
 #' @examples
 #' sc_cape_cod(sc_triangle(sc_sample("claims")), premium = rep(800000, 7))
 #' @export
@@ -650,18 +791,30 @@ sc_cape_cod <- function(tri, premium, average = "volume", tail_factor = 1) {
 
 #' ODP bootstrap
 #'
-#' England & Verrall: resample the scaled Pearson residuals of the
-#' incremental over-dispersed Poisson fit, refit each pseudo-triangle by
-#' chain ladder, project, and add gamma process error. Returns the mean
-#' reserve with SE and the p5 / p50 / p75 / p95 / p99 quantiles of the total
-#' in `detail` (and the simulated totals in `detail$totals`, per origin in
-#' `detail$by_origin`). Uses R's RNG: `seed` makes a run reproducible (the
-#' session's RNG state is restored afterwards).
+#' Simulates the distribution of the reserve by bootstrapping the triangle
+#' (over-dispersed Poisson model, ODP, England & Verrall). The chain ladder
+#' is fitted, the scaled Pearson residuals of the incremental amounts are
+#' resampled with replacement to make `n` pseudo-triangles, each is refitted
+#' by chain ladder and projected, and (with `process = TRUE`) every future
+#' increment is drawn from a gamma distribution so that process error is
+#' included as well as estimation error. The result is a full distribution
+#' of the reserve, not only a standard error. No tail factor is applied.
+#' Uses R's random number generator: `seed` makes a run reproducible (the
+#' session's random state is restored afterwards).
 #' @inheritParams sc_chain_ladder
-#' @param n Number of simulations.
-#' @param seed Seed for R's RNG, or `NULL` to continue the session's stream.
-#' @param process Add gamma process error (`TRUE`) or estimation error only.
-#' @return A [scelo_reserving] result (method `"bootstrap"`).
+#' @param n Number of simulated pseudo-triangles.
+#' @param seed Seed for R's random number generator, so the same call gives
+#'   the same figures; `NULL` continues the session's stream.
+#' @param process `TRUE` (the default) adds process error (gamma draws with
+#'   mean equal to the projected increment and variance φ × mean); `FALSE`
+#'   leaves estimation error only.
+#' @return A [scelo_reserving] result (method `"bootstrap"`). Its `table` has
+#'   the chain-ladder columns plus `se` (standard deviation of the simulated
+#'   reserve); here `ibnr` is the MEAN simulated reserve, so it is close to
+#'   but not equal to the chain-ladder figure. `se` and `cv` on the result
+#'   are the total's. `detail` holds `p5`, `p50`, `p75`, `p95` and `p99`
+#'   (quantiles of the total reserve), `totals` (every simulated total),
+#'   `by_origin` (simulations × origins) and `phi` (the dispersion φ).
 #' @examples
 #' sc_bootstrap(sc_triangle(sc_sample("claims")), n = 200, seed = 1)
 #' @export
@@ -736,19 +889,30 @@ sc_bootstrap <- function(tri, n = 1000, seed = 42, process = TRUE, average = "vo
 
 #' Tail factor from the development pattern
 #'
-#' Fit ln(f_k − 1) ~ a + b·k (`"exponential"`) or ~ a + b·ln k
-#' (`"power"`, inverse power) to the factors above 1 and extrapolate;
-#' returns the product of the extrapolated factors over `horizon` further
-#' periods.
-#' @param factors Link ratios (for example [sc_ldf()] or a result's `factors`).
-#' @param method `"exponential"` or `"power"`.
-#' @param n_fit Fit the last `n_fit` factors only.
-#' @param horizon Periods to extrapolate.
-#' @return A single tail factor (1 when no factor exceeds 1).
+#' Estimates a tail factor: the development still to come after the last lag
+#' of the triangle, extrapolated from the link ratios. A curve is fitted to
+#' the link ratios that are above 1 and continued for `horizon` further
+#' periods; the tail factor is the product of the extrapolated ratios. Pass
+#' it as `tail_factor` to [sc_chain_ladder()], [sc_mack()], [sc_bf()] or
+#' [sc_cape_cod()].
+#' @param factors The link ratios in development order, for example
+#'   `sc_ldf(tri)` or a result's `factors`. Ratios at or below 1 (and the
+#'   `tail` entry of [sc_ldf()]) are left out of the fit.
+#' @param method The curve fitted to f_k − 1, where k = 1, 2, ... counts the
+#'   ratios kept: `"exponential"` (the default), exponential decay,
+#'   ln(f_k − 1) = a + b·k; or `"power"`, inverse power,
+#'   ln(f_k − 1) = a + b·ln k, a slower decay that gives a heavier tail. Any
+#'   other value is refused.
+#' @param n_fit Fit only the last `n_fit` ratios. Left `NULL`, all ratios
+#'   above 1 are used.
+#' @param horizon Number of further development periods to extrapolate over.
+#' @return A single tail factor (1 when no ratio is above 1).
 #' @examples
 #' sc_tail(c(1.5, 1.2, 1.1, 1.05, 1.02))
 #' @export
 sc_tail <- function(factors, method = "exponential", n_fit = NULL, horizon = 50) {
+  method <- tolower(as.character(method)[1])
+  if (!method %in% c("exponential", "power")) stop(sprintf("method must be 'exponential' or 'power', not '%s'", method), call. = FALSE)
   f <- as.numeric(factors)
   f <- f[is.finite(f) & f > 1]
   if (!length(f)) return(1)
@@ -765,15 +929,26 @@ sc_tail <- function(factors, method = "exponential", n_fit = NULL, horizon = 50)
 
 #' Reserve summary in one line
 #'
-#' From a claims file (or a triangle) to chain ladder, Mack, Bornhuetter–Ferguson
-#' (seeded with the chain-ladder ultimates) and the ODP bootstrap side by
-#' side. The individual results are kept in `attr(, "results")`.
-#' @param df A long claims data frame or a triangle.
-#' @param n_boot Bootstrap simulations.
-#' @param seed Seed for the bootstrap.
-#' @param ... Passed to [sc_triangle()] (`origin`, `dev`, `value`, `payment`, ...).
-#' @return A `scelo_table` with one row per method: method, latest, ultimate,
-#'   ibnr, se, cv, p95, p99.
+#' Runs the four reserving methods on a claims file (or a triangle) and sets
+#' their answers side by side. Builds the triangle with [sc_triangle()], then
+#' runs [sc_chain_ladder()], [sc_mack()], [sc_bf()] (Bornhuetter-Ferguson,
+#' seeded with the chain-ladder ultimates) and [sc_bootstrap()]
+#' (over-dispersed Poisson) with their defaults. IBNR (incurred but not
+#' reported) is ultimate − latest.
+#' @param df A long claims data frame, one row per amount (columns inferred
+#'   as in [sc_triangle()]), or a triangle.
+#' @param n_boot Number of bootstrap simulations.
+#' @param seed Seed of the bootstrap; `NULL` continues the session's random
+#'   stream.
+#' @param ... Passed to [sc_triangle()] when `df` is a claims file: `origin`,
+#'   `dev`, `value`, `payment`, `cumulative`, `incremental_input`.
+#' @return A `scelo_table` with one row per method (`chain-ladder`, `mack`,
+#'   `bornhuetter-ferguson`, `bootstrap`): `method`, `latest`, `ultimate`,
+#'   `ibnr`, `se` and `cv` (standard error and coefficient of variation of
+#'   the reserve; Mack and bootstrap only) and `p95` / `p99` (quantiles of
+#'   the bootstrap reserve). The notes give the Mack ±1.96 × SE interval. The
+#'   full results and the triangle are in `attr(, "results")` under
+#'   `chain_ladder`, `mack`, `bf`, `bootstrap` and `triangle`.
 #' @examples
 #' sc_reserve(sc_sample("claims"), n_boot = 200)
 #' @export

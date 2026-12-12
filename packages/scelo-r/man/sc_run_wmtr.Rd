@@ -10,23 +10,42 @@ sc_run_wmtr(params)
 \method{print}{scelo_wmtr}(x, ...)
 }
 \arguments{
-\item{params}{A \code{scelo_wmtr_params} (or a plain list of the same fields).}
+\item{params}{A \code{scelo_wmtr_params} from \code{\link[=sc_wmtr_params]{sc_wmtr_params()}} (or a plain
+list of the same fields).}
 
 \item{x}{A \code{scelo_wmtr} to print.}
 
 \item{...}{Passed to the table's print method.}
 }
 \value{
-A list of class \code{scelo_wmtr}: \code{params}, \code{paths} (one list per
-path with \code{w}, \code{m}, \code{t}, \code{r}, \code{surv}, \code{outcome}), \code{table} (a
-\code{scelo_table}: \code{year}, \code{mean_W}, \code{p10_W}, \code{p25_W}, \code{p75_W}, \code{p90_W},
-\code{survival}, \code{mean_M}, \code{mean_T}, \code{mean_R}), \code{outcome_fractions},
-\code{dominant}, \code{w0}, \code{drivers}, \code{survival} (at the horizon).
+A list of class \code{scelo_wmtr}: \code{params} (the parameters used);
+\code{paths} (one list per simulated path with \code{w}, \code{m}, \code{t}, \code{r}, wealth
+and the three capitals by year, \code{surv}, the survival probability by
+year, and \code{outcome}); \code{table}, a \code{scelo_table} with one row per year:
+\code{year}, \code{mean_W}, \code{p10_W}, \code{p25_W}, \code{p75_W}, \code{p90_W} (the mean and the
+10th, 25th, 75th and 90th percentiles of wealth across paths),
+\code{survival} (mean probability of having survived to that year),
+\code{mean_M}, \code{mean_T}, \code{mean_R} (the mean of each capital);
+\code{outcome_fractions} (the share of paths that grew, stabilized, declined
+and collapsed); \code{dominant} (the most common outcome); \code{w0} (wealth at
+year 0); \code{drivers} (see \code{\link[=sc_driver_contributions]{sc_driver_contributions()}}); \code{survival} (the
+survival probability at the horizon). The table's notes say the same in
+words.
 }
 \description{
-Run the forecast for explicit parameters (see \code{\link[=sc_wmtr]{sc_wmtr()}} for the
-convenient form). The result holds the paths, the year-by-year table,
-the outcome fractions, the dominant outcome and the driver decomposition.
+Runs the W(M, T, R) survival forecast for a full set of parameters and
+summarises the simulated paths.
+}
+\details{
+\code{\link[=sc_wmtr]{sc_wmtr()}} is the convenient form (scenario text, a data row, or
+parameters by name); this is the engine it calls. Each of \code{nPaths} paths
+starts from the same position and is carried forward one year at a time
+for \code{horizon} years: material capital grows with the time put into
+production and drains a little, shocks arrive at random and cut material
+capital, productive time, family or religious capital, and wealth
+W = M^alphaM * T^alphaT * R^alphaR is recomputed. A yearly hazard of
+0.02 * (W / W0)^-2 accumulates into the survival probability, so survival
+falls faster the further wealth drops below where it started.
 }
 \examples{
 r <- sc_run_wmtr(sc_wmtr_params(nPaths = 20, horizon = 10))

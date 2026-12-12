@@ -14,27 +14,51 @@ sc_commutation(
 )
 }
 \arguments{
-\item{basis}{A mortality basis (see \code{\link[=sc_qx]{sc_qx()}}).}
+\item{basis}{The mortality basis: \code{NULL} or \code{"makeham"} (the illustrative
+law), \code{"gompertz"}, a list of Gompertz-Makeham parameters \code{A}, \code{B}, \code{c},
+\code{multiplier}, a data frame with age and qx (or lx, or deaths and
+exposure) columns, a numeric vector of qx named by age, or a \code{scelo_qx}.
+\code{\link[=sc_qx]{sc_qx()}} describes each.}
 
-\item{df}{A data frame holding the basis, when \code{basis} is not the frame.}
+\item{df}{The data frame holding the rates when it is not passed as
+\code{basis} itself.}
 
-\item{...}{Passed to \code{\link[=sc_qx]{sc_qx()}}: column names (\code{age}, \code{qx_col}, \code{lx},
-\code{deaths}, \code{exposure_col}) and Makeham overrides (\code{A}, \code{B}, \code{c},
-\code{multiplier}).}
+\item{...}{Passed to \code{\link[=sc_qx]{sc_qx()}}: the column names \code{age}, \code{qx_col}, \code{lx},
+\code{deaths}, \code{exposure_col} when the columns are not found by name, and the
+Gompertz-Makeham overrides \code{A}, \code{B}, \code{c}, \code{multiplier}.}
 
-\item{i}{Annual effective interest rate.}
+\item{i}{The annual effective interest rate, as a fraction (0.04 is 4 \%).}
 
-\item{ages}{\code{c(from, to)} age range.}
+\item{ages}{\code{c(from, to)}: the age range of the table, both ends
+included; \code{NA} leaves an end open.}
 
-\item{radix}{l(first age).}
+\item{radix}{The number of lives at the first age. It cancels in every
+ratio.}
 }
 \value{
-A \code{scelo_table}.
+A \code{scelo_table}, one row per age, with the columns
+\itemize{
+\item \code{age}, \code{lx} (lives surviving to age x) and \code{dx} (deaths between x and
+x + 1);
+\item \code{v^x}: the discount factor v = 1 / (1 + i) raised to the years since
+the first age in the table (so it is 1 at the first age; ratios of
+columns are not affected);
+\item \code{Dx} = v^x * lx;
+\item \code{Nx}: the sum of Dx from age x upward;
+\item \code{Cx} = v^(x+1) * dx;
+\item \code{Mx}: the sum of Cx from age x upward;
+\item \code{Rx}: the sum of Mx from age x upward;
+\item \code{Sx}: the sum of Nx from age x upward.
+}
+
+The last age is closed with qx = 1, as in \code{\link[=sc_life_table]{sc_life_table()}}.
 }
 \description{
-Age, lx, dx, v^x, Dx, Nx, Cx, Mx, Rx, Sx at interest \code{i}; v^x is measured
-from the first tabulated age, so ratios (Nx/Dx, Mx/Dx, ...) are
-unaffected.
+Builds the commutation functions of a mortality basis at interest rate
+\code{i}: Dx, Nx, Cx, Mx, Rx and Sx by age. Commutation functions combine
+survival and discounting once, so that annuity and assurance values become
+ratios of two columns: the whole-life annuity-due at age x is Nx / Dx and
+the whole-life assurance is Mx / Dx (see \code{\link[=sc_factors]{sc_factors()}}).
 }
 \examples{
 cm <- sc_commutation(i = 0.04)

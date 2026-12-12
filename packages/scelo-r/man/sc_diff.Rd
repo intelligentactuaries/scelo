@@ -2,26 +2,52 @@
 % Please edit documentation in R/combine.R
 \name{sc_diff}
 \alias{sc_diff}
-\title{Cells that differ between two frames}
+\title{List the cells in which two versions of a dataset differ}
 \usage{
 sc_diff(a, b, key = NULL, tol = 0)
 }
 \arguments{
-\item{a, b}{Two data frames.}
+\item{a}{The first version, a data frame.}
 
-\item{key}{Column to align on (\code{NULL}: by position, the key is then the row number).}
+\item{b}{The second version, a data frame.}
 
-\item{tol}{Absolute tolerance for numeric columns.}
+\item{key}{Name of the column that identifies a row in both (a policy or
+claim number). Rows are paired on equal values of it, so the row order may
+differ. It must hold each value once in each of the two: a repeated value is
+refused, because its rows could not be paired. Left \code{NULL}:
+rows are paired by position, the first with the first.}
+
+\item{tol}{The largest gap between two numbers that still counts as equal.
+The default, 0, reports every difference, however small; use, say, 0.005
+to ignore rounding in cents.}
 }
 \value{
-A \code{scelo_table} with \code{key}, \code{column}, \code{a}, \code{b}, \code{delta}.
+A \code{scelo_table} with one row per differing cell and the columns
+\itemize{
+\item \code{key}: the row's value of \code{key} (as text), or its row number when no key
+was given;
+\item \code{column}: the column the cell is in;
+\item \code{a} and \code{b}: the two values (as text unless every differing cell is a
+number);
+\item \code{delta}: \code{a} minus \code{b} for numeric columns, \code{NA} for the others.
+}
+
+The title gives the number of differing cells. The note gives the number
+of rows paired, the rows only in \code{a} and only in \code{b}, and the columns only
+one of them has.
 }
 \description{
-Rows are aligned on \code{key} (or by position) and the shared columns
-compared: numeric columns within \code{tol}, everything else as text; \code{NA}
-against \code{NA} is not a difference.
+Lists the cells in which two data frames differ, for example a dataset
+before and after a change. The rows of the two are paired, by a key column
+or by position, and every column the two share is compared cell by cell.
+Numeric columns differ when the gap is larger than \code{tol}; all other columns
+are compared as text. A cell missing in both is not a difference; a cell
+missing in one only is. Rows and columns that only one data frame has are
+not compared, only counted in the note.
 }
 \examples{
-a <- data.frame(policy_id = c("P1", "P2", "P3"), premium = 1:3)
-sc_diff(a, data.frame(policy_id = c("P1", "P2", "P3"), premium = c(1, 2, 5)), key = "policy_id")
+a <- data.frame(id = c(1, 2, 3), paid = c(100, 200, 300))
+b <- data.frame(id = c(1, 2, 4), paid = c(100, 250, 300))
+sc_diff(a, b, key = "id")
+nrow(sc_diff(a, b, key = "id", tol = 60))
 }

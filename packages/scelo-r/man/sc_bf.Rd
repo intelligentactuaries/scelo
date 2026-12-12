@@ -14,27 +14,51 @@ sc_bf(
 )
 }
 \arguments{
-\item{tri}{A triangle (see \code{\link[=sc_triangle]{sc_triangle()}}), numeric matrix or long claims file.}
+\item{tri}{The triangle (see \code{\link[=sc_triangle]{sc_triangle()}} and \code{\link[=sc_from_wide]{sc_from_wide()}}),
+cumulative or incremental, or a numeric matrix with origins in rows and
+development lags in columns. A long claims file is also accepted: it is
+turned into a triangle first with \code{sc_triangle(tri)} and its inferred
+columns.}
 
-\item{apriori}{A number, a vector (one per origin) or a \link{scelo_reserving} result.}
+\item{apriori}{The a-priori (expected) ultimate: one number used for every
+origin; a vector with one value per origin, oldest first; or the result
+of another method (for example \code{sc_chain_ladder(tri)}), whose per-origin
+ultimates are used.}
 
-\item{premium}{Premium per origin (used with \code{elr}).}
+\item{premium}{Premium per origin, oldest first. Used only together with
+\code{elr}.}
 
-\item{elr}{Expected loss ratio applied to \code{premium}.}
+\item{elr}{Expected loss ratio (ELR) as a fraction (0.7 = 70 \%): the
+a-priori ultimate is \code{premium} × \code{elr}.}
 
-\item{average}{\code{"volume"} (weighted), \code{"simple"} or \code{"regression"} link ratios.}
+\item{average}{How each link ratio (the factor from one development lag to
+the next) is averaged over the origins: \code{"volume"} (the default), the
+volume-weighted classical chain-ladder factor f_k = Σ C(o,k+1) / Σ C(o,k);
+\code{"simple"}, the plain mean of the individual ratios C(o,k+1) / C(o,k);
+or \code{"regression"}, least squares through the origin,
+Σ C(o,k)·C(o,k+1) / Σ C(o,k)². Any other value is refused.}
 
-\item{tail_factor}{Tail factor beyond the last observed lag.}
+\item{tail_factor}{Factor for development beyond the last lag of the
+triangle (1 = the oldest origin is fully developed). \code{\link[=sc_tail]{sc_tail()}}
+estimates one from the pattern of the link ratios.}
 }
 \value{
-A \link{scelo_reserving} result (method \code{"bornhuetter-ferguson"}).
+A \link{scelo_reserving} result (method \code{"bornhuetter-ferguson"}). Its
+\code{table} has the chain-ladder columns plus \code{apriori} (the a-priori
+ultimate used) and \code{pct_unreported} (1 − 1/cdf); here \code{ultimate} =
+latest + reserve. The basis line names where the a-priori came from; so
+does \code{detail$apriori_source}.
 }
 \description{
-Reserve = a-priori ultimate × (1 − 1/CDF). The a-priori ultimate per
-origin comes from, in order: \code{apriori} (a number, a per-origin vector, or
-a chain-ladder result whose ultimates seed it), \verb{premium × elr}, or the
-book-average chain-ladder ultimate (the IDE's standalone default: a flat
-ELR would cancel back to CL).
+Reserves a triangle with the Bornhuetter-Ferguson (BF) method: an a-priori
+ultimate times the share still to develop. Reserve = a-priori ultimate ×
+(1 − 1/CDF), where CDF is the chain-ladder cumulative development factor
+at the origin's latest lag, so 1 − 1/CDF is the share of the ultimate not
+yet reported. Unlike the chain ladder, the reserve does not move with the
+latest diagonal, which steadies the young origins. The a-priori ultimate
+per origin is taken from the first of these that is given: \code{apriori};
+\code{premium} × \code{elr}; otherwise the average chain-ladder ultimate of the
+book, the same for every origin.
 }
 \examples{
 tri <- sc_triangle(sc_sample("claims"))

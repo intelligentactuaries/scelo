@@ -7,16 +7,20 @@
 sc_survival(q, t = NULL)
 }
 \arguments{
-\item{q}{Numeric vector of qx (names, if any, are ignored).}
+\item{q}{Numeric vector of qx (the probability of dying within the year)
+for consecutive ages, starting at the life's present age. Names, if
+any, are ignored.}
 
-\item{t}{A duration; \code{NULL} for the whole curve.}
+\item{t}{A number of years. Left \code{NULL}, the whole curve is returned.}
 }
 \value{
-A named numeric vector (names = durations), or one number.
+Without \code{t}: a numeric vector of tpx named by the years 0, 1, ...,
+\code{length(q)}, starting at 1. With \code{t}: the single probability of
+surviving t years.
 }
 \description{
-tpx from the qx of one life: the survival curve (duration 0 to n) or a
-single t-year probability from the first age.
+Turns a run of yearly death probabilities qx into survival probabilities
+tpx: the chance that the life is still alive t years on.
 }
 \examples{
 sc_survival(c(0.1, 0.2, 1))

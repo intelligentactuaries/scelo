@@ -16,17 +16,44 @@
 
 #' Mortality experience study in one line
 #'
-#' A/E by age band against a basis, Whittaker-Henderson graduated crude
-#' rates, and the resulting life table. `data` needs age + deaths + exposure
-#' columns (inferred, or pass `age = `, `deaths = `, `exposure = `). Returns
-#' the A/E table with the graduated qx in `attr(, "graduated")` and the life
-#' table in `attr(, "life_table")`.
-#' @param data A data frame or a file path.
-#' @param expected The expected basis (see [sc_ae()]); the illustrative Makeham when `NULL`.
-#' @param h Whittaker-Henderson smoothing parameter.
-#' @param band Age-band width.
-#' @param age,deaths,exposure Column names, inferred when `NULL`.
-#' @return A `scelo_table` (the A/E table) with attributes `graduated` and `life_table`.
+#' Runs a whole mortality experience study in one call: compares actual
+#' deaths with expected, smooths the observed rates and builds a life table
+#' from them.
+#'
+#' Three steps, each one of the life functions:
+#'
+#' 1. [sc_ae()]: actual deaths against the deaths a mortality basis
+#'    predicts, by age band. A/E (actual over expected) above 1 means more
+#'    deaths than the basis predicts.
+#' 2. [sc_graduate()]: the crude rates (deaths / exposure at each age) are
+#'    smoothed into a graduated curve by the Whittaker-Henderson (WH)
+#'    method.
+#' 3. [sc_life_table()]: a life table (survivors, deaths, expectation of
+#'    life) is built on the graduated rates.
+#' @param data The experience, as a data frame or as a file to load
+#'   (anything [sc_load()] reads): one row per age, or per finer cell, with
+#'   an age, the deaths observed and the exposure (lives or life-years at
+#'   risk).
+#' @param expected The mortality basis to compare against, in any form
+#'   [sc_ae()] takes: a data frame with age and qx columns (qx is the
+#'   probability of dying within the year), a numeric vector of qx named by
+#'   age, a list of Gompertz-Makeham parameters, `"makeham"` / `"gompertz"`,
+#'   or a `scelo_qx` (see [sc_qx()]). `NULL`: Scelo's ILLUSTRATIVE
+#'   Gompertz-Makeham basis, which is not a published table.
+#' @param h Smoothing strength of the graduation: larger gives a smoother
+#'   curve, smaller keeps it closer to the crude rates.
+#' @param band Width of the age bands of the A/E table, in years; 1 gives
+#'   single ages.
+#' @param age,deaths,exposure The column names, when they cannot be found by
+#'   name. `NULL`: `age` is looked up as `age`, `age_at_entry`,
+#'   `attained_age`, `x`, ...; `deaths` as `deaths`, `d`, `dx`,
+#'   `actual_deaths`, `died`, ...; `exposure` as `exposure`,
+#'   `exposed_to_risk`, `etr`, `person_years`, ...
+#' @return A `scelo_table`, the A/E table from [sc_ae()]: one row per age
+#'   band and a total row. The attribute `graduated` holds the graduation
+#'   (crude and graduated rate by age) and `life_table` the life table on
+#'   the graduated rates; a note gives the expectation of life at the first
+#'   age.
 #' @examples
 #' x <- data.frame(age = rep(40:79, each = 2), deaths = rep(c(1, 2), 40), exposure = 500)
 #' e <- sc_experience(x)
@@ -54,18 +81,40 @@ sc_experience <- function(data, expected = NULL, h = 100, band = 5, age = NULL, 
 
 #' Frequency (and severity) GLM pricing in one line
 #'
-#' `sc_price(df, "claims ~ C(region) + age", offset = "exposure", severity = "paid")`
-#' fits Poisson frequency and Gamma severity on the same right-hand side and
-#' multiplies the relativities into a pure-premium table, with the models
-#' as attributes.
-#' @param data A data frame or a file path.
-#' @param formula The frequency formula (a string or a formula).
-#' @param family Frequency family.
-#' @param offset Exposure column entering as `log(offset)`.
-#' @param severity Claim-amount column for the Gamma severity model (`NULL`: frequency only).
-#' @param by Grouping column(s) for the frequency-severity summary in `attr(, "summary")`.
-#' @return A `scelo_table` of `factor`, `level`, `frequency` (and `severity`,
-#'   `pure_premium`) with attributes `frequency`, `severity` (the models) and `summary`.
+#' Prices a book in one call: fits a claim-frequency model, optionally a
+#' claim-severity model, and returns the rating relativities.
+#'
+#' The frequency model is a generalised linear model (GLM) fitted with
+#' [sc_glm()] on the formula given. When `severity` names a claim-amount
+#' column, a gamma GLM is fitted for the amount on the same rating factors,
+#' using the rows with a positive amount, and the two sets of relativities
+#' are multiplied into a pure-premium relativity per level. Rates multiply:
+#' rate = base rate times one relativity per factor. For example
+#' `sc_price(df, "claims ~ C(region) + age", offset = "exposure", severity = "paid")`.
+#' @param data The policies or claims, as a data frame or as a file to load.
+#' @param formula The frequency model, `"count ~ term + term"` (a string or
+#'   a formula): the claim-count column on the left, the rating factors on
+#'   the right, `C(name)` for a categorical (see [sc_glm()]).
+#' @param family Distribution of the frequency model. Relativities need a
+#'   log link, so it must be a family whose own link is log: `"poisson"`
+#'   (claim counts, the usual choice), `"gamma"`, `"tweedie"` or
+#'   `"inverse_gaussian"`. `"gaussian"` and `"binomial"` raise an error
+#'   here; fit those with [sc_glm()] directly.
+#' @param offset Column holding the exposure of each row; it enters the
+#'   frequency model as `log(offset)`.
+#' @param severity Column holding the claim amount. Given, a gamma severity
+#'   model is fitted and the result gains `severity` and `pure_premium`
+#'   columns. `NULL`: frequency only.
+#' @param by Column or columns for the frequency x severity summary kept in
+#'   the `summary` attribute (see [sc_freq_sev()]). The summary is made when
+#'   `by` or `severity` is given.
+#' @return A `scelo_table` with one row per level of each rating factor
+#'   (base levels marked `(base)`, numeric terms as `per unit`): `factor`,
+#'   `level`, `frequency` (the frequency relativity) and, with `severity`,
+#'   `severity` (its relativity) and `pure_premium` (their product). The
+#'   basis gives the base rates. The attributes `frequency` and `severity`
+#'   hold the fitted models (`scelo_glm`; the second is `NULL` without
+#'   `severity`) and `summary` the frequency x severity table or `NULL`.
 #' @examples
 #' claims <- sc_sample("claims")
 #' claims$n <- as.integer(claims$paid > 20000)
@@ -104,10 +153,21 @@ sc_price <- function(data, formula, family = "poisson", offset = NULL, severity 
 
 #' Load, profile and describe in one go
 #'
-#' What is in this file and what it needs: the profile with the cleaning
-#' plan in `attr(, "plan")` and the descriptive report in `attr(, "describe")`.
-#' @param data A data frame or a file path.
-#' @return A `scelo_table` (the profile) with attributes `plan` and `describe`.
+#' Takes a first look at a file or a data frame in one call: what each
+#' column holds, and what cleaning it needs.
+#'
+#' It runs [sc_profile()] (one row per column: type, missing values,
+#' distinct values, summary figures), [sc_describe()] (the descriptive
+#' statistics of the numeric columns) and [sc_suggest()] (the cleaning steps
+#' the data asks for) and returns the profile with the other two attached.
+#' Nothing is changed in the data.
+#' @param data A data frame, or a file to load (anything [sc_load()] reads).
+#' @return A `scelo_table`, the profile, with one row per column. Its notes
+#'   say how many cleaning steps are proposed and how many of them are safe,
+#'   and name the numeric column with the widest relative spread
+#'   (coefficient of variation, CV). The attribute `plan` holds the cleaning
+#'   plan from [sc_suggest()] and `describe` the descriptive statistics
+#'   (`NULL` when the frame has nothing to describe).
 #' @examples
 #' q <- sc_quick(sc_sample("dirty"))
 #' nrow(attr(q, "plan"))
@@ -126,8 +186,11 @@ sc_quick <- function(data) {
 
 #' The one-screen cheat-sheet
 #'
+#' `sc_cheatsheet()` prints the one-screen map of the library: the main
+#' functions of each stage (soft data, tools, hard data, charts) with a
+#' typical call. `SC_CHEATSHEET` is the same text as a string.
 #' @format `SC_CHEATSHEET`: a single string; `sc_cheatsheet()` prints it.
-#' @return `sc_cheatsheet()` returns the text invisibly.
+#' @return `sc_cheatsheet()` prints the text and returns it invisibly.
 #' @examples
 #' sc_cheatsheet()
 #' @export
@@ -151,7 +214,7 @@ SC_CHEATSHEET <- paste(c(
   "        fairness  sc_fairness(df, \"y\", \"score\", \"group\")  sc_fairness_audit(df, \"score\", \"prot\", \"age\")",
   "        climate   sc_ensemble(df, \"t2m\")  sc_return_period(x)  sc_parametric_trigger(x)",
   "        forecast  sc_wmtr(\"pension scheme, weakening covenant\")  sc_sensitivity(...)",
-  "        swarm     sc_council(\"…\")  sc_society(\"…\")  sc_augment(df, \"…\")   (needs Scelo IDE / bun run dev:swarm)",
+  "        swarm     sc_council(\"…\")  sc_society(\"…\")  sc_augment(df, \"…\")   (Scelo IDE must be open: it runs the swarm)",
   "HARD    sc_hard(t)  sc_report(t1, t2, to = \"pack.html\")  sc_export(t, \"out.csv\")  sc_audit()  sc_verify(t)",
   "CHARTS  sc_plot_rates(df, \"country\", \"lapsed\")  sc_plot_relativities(glm)  sc_plot_projection(bt)  sc_plot_scr(s)  sc_plot_csm(c)",
   "        sc_plot_bars(x)  sc_plot_lines(df, \"x\", c(\"a\", \"b\"))  sc_plot_triangle(tri)   (base graphics)",

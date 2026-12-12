@@ -7,24 +7,44 @@
 sc_hard(table, title = NULL, basis = NULL, note = NULL, assumptions = NULL)
 }
 \arguments{
-\item{table}{A data frame or \code{scelo_table}.}
+\item{table}{The result to stamp: a data frame (wrapped as a
+\code{scelo_table}) or a \code{scelo_table}.}
 
-\item{title}{Title to set (keeps the table's own when \code{NULL}).}
+\item{title}{A one-line title to set on the table. \code{NULL} (the default)
+keeps its own.}
 
-\item{basis}{Basis line to set.}
+\item{basis}{A one-line statement of the basis the numbers rest on (for
+example \code{"chain ladder, paid, volume-weighted factors"}). \code{NULL} keeps
+its own.}
 
-\item{note}{A note to append.}
+\item{note}{One caveat to add to the table's notes.}
 
-\item{assumptions}{A named list recorded in the stamp.}
+\item{assumptions}{The assumptions behind the numbers, as a named list
+(for example \code{list(discount_rate = 0.04, tail = 1.02)}); stored in the
+stamp.}
 }
 \value{
-The \code{scelo_table}, stage \code{"hard"}, with a \code{provenance} attribute:
-\code{hash}, \code{at}, \code{scelo}, \code{r}, \code{rows}, \code{columns}, \code{trail}, \code{assumptions}.
+The \code{scelo_table} with stage \code{"hard"} and a \code{provenance}
+attribute holding:
+\itemize{
+\item \code{hash}: the content hash of the table's cells and column names (an
+MD5 fingerprint, 32 characters, that changes if any value changes).
+\item \code{at}: when it was stamped (UTC, ISO 8601).
+\item \code{scelo}, \code{r}: the versions used.
+\item \code{rows}, \code{columns}: its size and column names.
+\item \code{trail}: the last 12 audit entries (function, time, input and output
+hashes), that is, the steps that led here.
+\item \code{assumptions}: the list you passed, when given.
+}
 }
 \description{
-Content hash, timestamp, scelo and R versions, the last 12 audit entries
-and an optional assumption set travel with the table from here on
-(\code{sc_provenance()} reads them back, \code{sc_verify()} checks the hash).
+Stamps a table as a finished result ("hard data") by attaching a record
+of what it contains and how it was produced. The stamp (the table's
+\code{provenance}) holds a fingerprint of the table's content, the time, the
+software versions, the latest steps of the audit trail and any
+assumptions you name. From then on the table prints and exports with that
+line, \code{\link[=sc_provenance]{sc_provenance()}} reads the stamp back and \code{\link[=sc_verify]{sc_verify()}} tells
+whether the numbers have been changed since.
 }
 \examples{
 t <- sc_hard(data.frame(x = 1:3), title = "three rows", assumptions = list(i = 0.04))

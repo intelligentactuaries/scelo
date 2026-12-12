@@ -2,21 +2,36 @@
 % Please edit documentation in R/viz.R
 \name{sc_plot_csm}
 \alias{sc_plot_csm}
-\title{IFRS 17 CSM roll-forward}
+\title{IFRS 17 CSM run-off}
 \usage{
 sc_plot_csm(table, title = NULL)
 }
 \arguments{
-\item{table}{An \code{\link[=sc_csm]{sc_csm()}} table.}
+\item{table}{What \code{\link[=sc_csm]{sc_csm()}} returned: one row per year with \code{year},
+\code{csm_open}, \code{release} and \code{csm_close}.}
 
-\item{title}{Chart title.}
+\item{title}{The title above the charts. \code{NULL}: the table's own title.}
 }
 \value{
 The table, invisibly.
 }
 \description{
-The closing balance by year (line, from CSM0) beside the yearly release
-(columns), on the same x-axis.
+Draws how a contractual service margin (CSM) runs off: its balance at
+each year end, and the amount released to profit each year. The CSM is
+the unearned profit of a group of insurance contracts under IFRS 17. It
+is set up when the contracts are first recognised and released to profit
+or loss as cover is provided. The left chart is the closing balance by
+year, starting from the CSM at issue; the right chart is each year's
+release.
+}
+\details{
+A group whose premiums do not cover its claims, expenses and risk
+adjustment is onerous: it has no CSM, only a loss component recognised
+at once. Then there is nothing to run off, and the figure says so, with
+the loss component and the present values behind it, in place of two
+empty charts. (The bundled \code{lifelib-mp} sample is onerous on the default
+illustrative assumptions, which is why the example below triples the
+premiums.)
 }
 \examples{
 sc_plot_csm(sc_csm(sc_sample("lifelib-mp"), sc_basicterm_assumptions(premium_mult = 3), ra = 0.05))

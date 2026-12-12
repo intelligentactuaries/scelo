@@ -7,22 +7,40 @@
 sc_discount_curve(curve = NULL, df = NULL, max_tenor = NULL)
 }
 \arguments{
-\item{curve}{The curve (see Details), or \code{NULL} for a flat 4 \%.}
+\item{curve}{The curve: a flat annual rate (\code{0.04}), or a curve of zero rates (spot rates,
+annual-compound) by tenor in years, in any of these shapes: a named
+numeric vector of rates by tenor (\code{c(`1` = 0.03, `5` = 0.04)}); a list
+of \code{c(tenor, rate)} pairs or a two-column matrix; or a data frame with a
+tenor column (named like \code{tenor}, \code{maturity}, \code{term}, \code{years}) and a
+rate column (named like \code{rate}, \code{zero_rate}, \code{spot}, \code{yield}). Rates are
+decimals (0.04 = 4 \%). In a list of pairs, a matrix or a data frame,
+rates are read as percentages and divided by 100 when any of them is
+above 1; a flat rate or a named vector is taken as given. Between quoted
+tenors the rate is interpolated linearly; before the first and after the
+last it is held flat.
+\code{NULL} (with no \code{df}) means a flat 4 \%.}
 
-\item{df}{A data frame with tenor and rate columns (inferred by alias).}
+\item{df}{The quotes as a data frame with tenor and rate columns, as an
+alternative to passing it as \code{curve}.}
 
-\item{max_tenor}{Last tenor (default: 30, or the last quoted tenor if later).}
+\item{max_tenor}{Last tenor of the table, in years. Left \code{NULL}: 30, or
+the last quoted tenor when that is later.}
 }
 \value{
-A \code{scelo_table}.
+A \code{scelo_table} with one row per tenor 1, 2, ..., \code{max_tenor} and
+columns \code{tenor}, \verb{zero rate} (annual-compound), \verb{discount factor},
+\verb{1y forward} (the rate for the year ending at that tenor) and
+\verb{annuity-certain a_n}. The basis line says which quotes were used.
 }
 \description{
-Tenor, zero rate, discount factor, 1y forward and annuity-certain a_n for
-t = 1 ... \code{max_tenor}. \code{curve} is a flat rate, a named vector of rates by
-tenor, a list of \code{c(tenor, rate)} pairs or a data frame with tenor + rate
-columns (percent values are divided by 100); or pass the data frame as
-\code{df}. Linear interpolation between quoted tenors, flat extrapolation
-beyond the last (use \code{\link[=sc_smith_wilson]{sc_smith_wilson()}} for a UFR).
+Builds a discount-curve table from a flat rate or a few quoted zero rates:
+one row per whole year with the zero rate, discount factor, forward rate
+and annuity value. The quoted rates are interpolated linearly to every
+whole tenor and held flat beyond the last quote (\code{\link[=sc_smith_wilson]{sc_smith_wilson()}}
+extrapolates to an ultimate forward rate instead). Then
+v_t = (1 + z_t)^(−t), the one-year forward rate is
+f(t−1, t) = v_(t−1) / v_t − 1, and a_n = Σ v_t is the value of 1 a year in
+arrears for n years.
 }
 \examples{
 sc_discount_curve(0.05, max_tenor = 10)

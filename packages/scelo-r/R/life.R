@@ -21,9 +21,11 @@
 
 #' Scelo's illustrative Gompertz-Makeham parameters
 #'
-#' `A = 0.00022, B = 2.7e-6, c = 1.124`: the basis every life function uses
-#' when none is given. It is illustrative, not a published standard table,
-#' and every table built on it says so in its notes.
+#' The Gompertz-Makeham parameters `A = 0.00022, B = 2.7e-6, c = 1.124` that
+#' every life function uses when it is given no mortality basis. They are
+#' ILLUSTRATIVE, not a published standard table, and every table built on
+#' them says so in its notes. The force of mortality at age x is
+#' `A + B * c^x` (see [sc_makeham()]).
 #' @format A named list with `A`, `B`, `c`.
 #' @export
 SC_ILLUSTRATIVE_MAKEHAM <- list(A = 0.00022, B = 2.7e-6, c = 1.124)
@@ -56,15 +58,29 @@ SC_ILLUSTRATIVE_MAKEHAM <- list(A = 0.00022, B = 2.7e-6, c = 1.124)
 
 #' Gompertz-Makeham mortality rates
 #'
-#' `sc_makeham()` gives qx from the force of mortality mu(x) = A + B c^x,
-#' integrated over the year of age: qx = 1 - exp(-(A + B c^x (c - 1) / ln c) m),
-#' clipped to \[0, 1\]. `sc_gompertz()` is Makeham with A = 0.
+#' `sc_makeham()` computes Gompertz-Makeham mortality rates qx (the
+#' probability of dying within the year at age x) for the ages given.
+#' `sc_gompertz()` does the same for the Gompertz law, which is
+#' Gompertz-Makeham with no age-independent part (A = 0).
 #'
-#' @param ages Ages (numeric vector).
-#' @param A,B,c Makeham parameters; default Scelo's illustrative
-#'   [SC_ILLUSTRATIVE_MAKEHAM].
-#' @param multiplier Scales the integrated hazard (1 = no change).
-#' @return A named numeric vector of qx, names the ages.
+#' The force of mortality is `mu(x) = A + B * c^x`. Integrated over the year
+#' of age it gives `qx = 1 - exp(-(A + B * c^x * (c - 1) / ln c) * multiplier)`,
+#' kept within 0 and 1. With the default parameters this is Scelo's
+#' ILLUSTRATIVE basis ([SC_ILLUSTRATIVE_MAKEHAM]), not a published standard
+#' table.
+#'
+#' @param ages The ages x to compute a rate for, for example `20:110`. Whole
+#'   or fractional.
+#' @param A The part of the force of mortality that does not depend on age
+#'   (accidents and the like). Default 0.00022.
+#' @param B The level of the part that grows with age. Default 2.7e-6.
+#' @param c The factor by which the age-dependent part grows each year of
+#'   age (above 1 for mortality that rises with age; 1 itself is not
+#'   allowed). Default 1.124.
+#' @param multiplier Scales the integrated force of mortality: 1 leaves the
+#'   law as it is, 1.2 makes mortality about 20 % heavier, 0.8 about 20 %
+#'   lighter.
+#' @return A numeric vector of qx, named by age.
 #' @examples
 #' sc_makeham(60:65)
 #' sc_gompertz(60:65)
@@ -106,26 +122,71 @@ sc_gompertz <- function(ages, B = SC_ILLUSTRATIVE_MAKEHAM$B, c = SC_ILLUSTRATIVE
   stop("ages must be c(from, to)", call. = FALSE)
 }
 
-#' Resolve any mortality basis to an annual (age, qx) table
+#' Read any mortality basis into an annual (age, qx) table
 #'
-#' `sc_qx()` gives Scelo's illustrative Makeham from 20 to 110; `sc_qx(df)`
-#' finds age + qx / lx / deaths + exposure columns; `sc_qx(q)` with a named
-#' numeric vector takes qx by age; `sc_qx(list(A = , B = , c = ))` a custom
-#' Makeham; `"gompertz"` the illustrative parameters with A = 0. Gaps in an
-#' age range are interpolated linearly; percent-shaped qx (> 1) is divided
-#' by 100; crude deaths / exposure rates are flagged as ungraduated.
+#' Reads any mortality basis into one table of annual qx (the probability of
+#' dying within the year at age x) by age. Every life function calls this
+#' first, which is why they all accept the same kinds of basis.
 #'
-#' @param basis `NULL`, `"makeham"`, `"gompertz"`, a list of Makeham
-#'   parameters, a data frame, a named numeric vector of qx by age, or a
-#'   `scelo_qx` (returned as is).
-#' @param df A data frame with an age column and qx / lx / deaths + exposure
-#'   columns (when `basis` is not itself the frame).
-#' @param ... Makeham overrides `A`, `B`, `c`, `multiplier`.
-#' @param ages `c(from, to)` to restrict the ages (`NA` for an open end).
-#' @param age,qx_col,lx,deaths,exposure_col Column names, inferred when
-#'   `NULL`.
-#' @return A `scelo_qx`: a list with `ages` (integer), `qx`, `label` and
-#'   `notes`; `as.data.frame()` gives the (age, qx) frame.
+#' What it does with each kind of basis:
+#'
+#' * nothing at all: Scelo's ILLUSTRATIVE Gompertz-Makeham law for ages 20
+#'   to 110. It is not a published standard table, and the notes of every
+#'   result built on it say so;
+#' * a data frame: the age column is found, then, in this order, a qx column,
+#'   an lx column (survivors; `qx = 1 - l(x+1) / l(x)`), or deaths and
+#'   exposure columns (crude qx = deaths / exposure, flagged as ungraduated).
+#'   Several rows for one age are averaged (qx, lx) or summed (deaths,
+#'   exposure);
+#' * a named numeric vector: qx named by age;
+#' * a list of Makeham parameters: your own Gompertz-Makeham law.
+#'
+#' Ages missing inside the range are filled by straight-line interpolation,
+#' and qx values above 1 are taken to be percentages and divided by 100; the
+#' notes record both.
+#'
+#' @param basis The mortality basis. One of:
+#'   * `NULL` or `"makeham"` (also `"illustrative"`, `"gompertz-makeham"`):
+#'     the illustrative Gompertz-Makeham law;
+#'   * `"gompertz"`: the same law with A = 0;
+#'   * a list with any of `A`, `B`, `c`, `multiplier`: a Gompertz-Makeham law
+#'     with your parameters (one left out keeps the illustrative value; see
+#'     [sc_makeham()]);
+#'   * a data frame with an age column and a qx column, an lx column, or
+#'     deaths and exposure columns;
+#'   * a numeric vector of qx named by age (unnamed: ages 0, 1, 2, ...);
+#'   * a `scelo_qx` from an earlier call, returned as it is.
+#'
+#'   No other string is a basis: there are no built-in standard tables.
+#' @param df The data frame holding the rates when it is not passed as
+#'   `basis` itself: `sc_qx(NULL, df)` is the same as `sc_qx(df)`.
+#' @param ... `A`, `B`, `c`, `multiplier`: Gompertz-Makeham parameters that
+#'   override the list or the illustrative values when the basis is a law.
+#'   Other names are ignored.
+#' @param ages `c(from, to)`: keep only the ages in this range, both ends
+#'   included; `NA` leaves an end open, as in `c(60, NA)`. For a
+#'   Gompertz-Makeham law it is the range generated (20 to 110 when left
+#'   out).
+#' @param age Name of the age column. Left `NULL`, it is found by name:
+#'   `age`, `age_at_entry`, `issue_age`, `attained_age`, `x` and similar
+#'   (capitals and punctuation ignored).
+#' @param qx_col Name of the qx column. Left `NULL`, it is found by name:
+#'   `qx`, `q_x`, `mortality`, `mortality_rate`, `death_rate`, `q`, `rate`.
+#' @param lx Name of the lx column (survivors to each age). Naming it makes
+#'   the rates come from it; left `NULL`, it is found by name (`lx`, `l_x`,
+#'   `lives`, `survivors`) when the frame has no qx column.
+#' @param deaths Name of the column of deaths at each age. Naming it makes
+#'   the rates come from deaths and exposure; left `NULL`, it is found by
+#'   name (`deaths`, `d`, `dx`, `actual_deaths`, `died`, `events`) when the
+#'   frame has neither qx nor lx.
+#' @param exposure_col Name of the exposure column (lives or life-years at
+#'   risk at each age), used with `deaths`. Found by name: `exposure`,
+#'   `exposed_to_risk`, `etr`, `person_years`, `policy_years` and similar.
+#' @return A `scelo_qx`: a list with `ages` (consecutive whole ages), `qx`,
+#'   `label` (what the basis is, as used in table titles) and `notes` (what
+#'   was done to read it); `as.data.frame()` gives the (age, qx) frame. The
+#'   last age is not closed here: [sc_life_table()] and the factor functions
+#'   set qx = 1 there.
 #' @examples
 #' q <- sc_qx()
 #' q$label
@@ -269,19 +330,42 @@ print.scelo_qx <- function(x, ...) {
 
 #' Life table
 #'
-#' Age, qx, px, lx, dx, Lx, Tx, ex. `sc_life_table()` uses the illustrative
-#' Makeham basis; `sc_life_table(df)` your qx. The last age carries qx = 1
-#' so Tx / ex are finite; Lx uses the uniform-deaths approximation
-#' lx - dx / 2.
+#' Builds a life table from a mortality basis: one row per age with qx, px,
+#' lx, dx, Lx, Tx and ex. The table follows `radix` lives from the first age:
+#' how many are still alive at each age, how many die in each year, and how
+#' long the survivors can expect to live. `sc_life_table()` uses Scelo's
+#' ILLUSTRATIVE Gompertz-Makeham basis; `sc_life_table(df)` uses the rates in
+#' your own data frame. The last age is closed with qx = 1, so that Tx and ex
+#' are finite.
 #'
-#' @param basis A mortality basis (see [sc_qx()]).
-#' @param df A data frame holding the basis, when `basis` is not the frame.
-#' @param ... Passed to [sc_qx()]: column names (`age`, `qx_col`, `lx`,
-#'   `deaths`, `exposure_col`) and Makeham overrides (`A`, `B`, `c`,
-#'   `multiplier`).
-#' @param ages `c(from, to)` age range.
-#' @param radix l(first age).
-#' @return A `scelo_table`.
+#' @param basis The mortality basis: `NULL` or `"makeham"` (the illustrative
+#'   law), `"gompertz"`, a list of Gompertz-Makeham parameters `A`, `B`, `c`,
+#'   `multiplier`, a data frame with age and qx (or lx, or deaths and
+#'   exposure) columns, a numeric vector of qx named by age, or a `scelo_qx`.
+#'   [sc_qx()] describes each.
+#' @param df The data frame holding the rates when it is not passed as
+#'   `basis` itself.
+#' @param ... Passed to [sc_qx()]: the column names `age`, `qx_col`, `lx`,
+#'   `deaths`, `exposure_col` when the columns are not found by name, and the
+#'   Gompertz-Makeham overrides `A`, `B`, `c`, `multiplier`.
+#' @param ages `c(from, to)`: the age range of the table, both ends
+#'   included; `NA` leaves an end open. Left `NULL`: every age in the basis
+#'   (20 to 110 for the illustrative law).
+#' @param radix The number of lives at the first age, l(first age).
+#' @return A `scelo_table`, one row per age, with the columns
+#'   * `age`: the age x;
+#'   * `qx`: the probability that a life aged x dies before age x + 1;
+#'   * `px`: the probability that it survives the year, 1 - qx;
+#'   * `lx`: the number of lives surviving to exact age x, out of `radix` at
+#'     the first age;
+#'   * `dx`: the number dying between x and x + 1, lx * qx;
+#'   * `Lx`: the years lived between x and x + 1 by those lives, lx - dx / 2
+#'     (deaths taken to fall evenly over the year);
+#'   * `Tx`: the years lived after age x, the sum of Lx from x upward;
+#'   * `ex`: the complete expectation of life at age x, Tx / lx.
+#'
+#'   The notes give the basis (with the illustrative warning where it
+#'   applies), the radix and the age at which the table was closed.
 #' @examples
 #' lt <- sc_life_table()
 #' head(lt)
@@ -300,13 +384,32 @@ sc_life_table <- function(basis = NULL, df = NULL, ..., ages = NULL, radix = 1e5
 
 #' Commutation functions
 #'
-#' Age, lx, dx, v^x, Dx, Nx, Cx, Mx, Rx, Sx at interest `i`; v^x is measured
-#' from the first tabulated age, so ratios (Nx/Dx, Mx/Dx, ...) are
-#' unaffected.
+#' Builds the commutation functions of a mortality basis at interest rate
+#' `i`: Dx, Nx, Cx, Mx, Rx and Sx by age. Commutation functions combine
+#' survival and discounting once, so that annuity and assurance values become
+#' ratios of two columns: the whole-life annuity-due at age x is Nx / Dx and
+#' the whole-life assurance is Mx / Dx (see [sc_factors()]).
 #'
 #' @inheritParams sc_life_table
-#' @param i Annual effective interest rate.
-#' @return A `scelo_table`.
+#' @param i The annual effective interest rate, as a fraction (0.04 is 4 %).
+#' @param ages `c(from, to)`: the age range of the table, both ends
+#'   included; `NA` leaves an end open.
+#' @param radix The number of lives at the first age. It cancels in every
+#'   ratio.
+#' @return A `scelo_table`, one row per age, with the columns
+#'   * `age`, `lx` (lives surviving to age x) and `dx` (deaths between x and
+#'     x + 1);
+#'   * `v^x`: the discount factor v = 1 / (1 + i) raised to the years since
+#'     the first age in the table (so it is 1 at the first age; ratios of
+#'     columns are not affected);
+#'   * `Dx` = v^x * lx;
+#'   * `Nx`: the sum of Dx from age x upward;
+#'   * `Cx` = v^(x+1) * dx;
+#'   * `Mx`: the sum of Cx from age x upward;
+#'   * `Rx`: the sum of Mx from age x upward;
+#'   * `Sx`: the sum of Nx from age x upward.
+#'
+#'   The last age is closed with qx = 1, as in [sc_life_table()].
 #' @examples
 #' cm <- sc_commutation(i = 0.04)
 #' cm[cm$age == 65, ]
@@ -332,15 +435,38 @@ sc_commutation <- function(basis = NULL, df = NULL, ..., i = 0.04, ages = NULL, 
 
 #' Annuity and assurance factors by age
 #'
-#' ax-due = Nx/Dx (annuity-due), ax = ax-due - 1, Ax = Mx/Dx (end-of-year
-#' benefit) and, with a term `n`, ax-due:n = (Nx - Nx+n)/Dx,
-#' A1x:n = (Mx - Mx+n)/Dx, nEx = Dx+n/Dx, Ax:n = A1x:n + nEx. The columns
-#' are named as actuaries write them: `äx`, `ax`, `Ax`, `äx:n`, `A¹x:n`,
-#' `nEx`, `Ax:n`.
+#' Computes annuity and assurance factors for every age in a mortality basis:
+#' the expected present value of 1 a year, or of a benefit of 1. Without a
+#' term it gives the whole-life factors; with a term `n` it adds the
+#' temporary annuity, the term assurance, the pure endowment and the
+#' endowment assurance. Payments are yearly and death benefits are paid at
+#' the end of the year of death.
 #'
 #' @inheritParams sc_commutation
-#' @param n Term in years (`NULL` for whole-life factors only).
-#' @return A `scelo_table`, blank where x + n runs past the table.
+#' @param n A term in years. Left `NULL` (or 0): the whole-life factors
+#'   only.
+#' @return A `scelo_table`, one row per age, with the columns
+#'   * `age`;
+#'   * `äx`: the whole-life annuity-due, 1 a year paid in advance while the
+#'     life survives, Nx / Dx;
+#'   * `ax`: the whole-life immediate annuity, 1 a year paid in arrears,
+#'     äx - 1;
+#'   * `Ax`: the whole-life assurance, 1 paid at the end of the year of
+#'     death, Mx / Dx;
+#'
+#'   and, when `n` is given (the column names carry the number, as in
+#'   `äx:10`):
+#'   * `äx:n`: the temporary annuity-due, at most n payments in advance,
+#'     (Nx - Nx+n) / Dx;
+#'   * `A¹x:n`: the term assurance, 1 at the end of the year of death if the
+#'     life dies within n years, (Mx - Mx+n) / Dx;
+#'   * `nEx`: the pure endowment, 1 paid if the life survives n years,
+#'     Dx+n / Dx;
+#'   * `Ax:n`: the endowment assurance, 1 on death within n years or on
+#'     survival to the end of them, A¹x:n + nEx.
+#'
+#'   The term columns are blank (`NA`) where x + n runs past the last age of
+#'   the basis.
 #' @examples
 #' f <- sc_factors(i = 0.04, n = 10)
 #' f[f$age == 40, ]
@@ -377,17 +503,38 @@ sc_factors <- function(basis = NULL, df = NULL, ..., i = 0.04, n = NULL, ages = 
 
 #' One annuity or assurance factor
 #'
-#' `sc_annuity()`: ax-due (`due = TRUE`) or ax at age x, temporary for `n`
-#' years if given. `sc_assurance()`: Ax (whole life), A1x:n (term, `n`
-#' given) or Ax:n (`endowment = TRUE`).
+#' `sc_annuity()` calculates one life annuity factor at age x: the expected
+#' present value of 1 a year paid while the life survives, as an annuity-due
+#' or an immediate annuity. `sc_assurance()` calculates one assurance factor
+#' at age x: the expected present value of a benefit of 1 paid on death, as a
+#' whole-life, term or endowment assurance.
 #'
-#' @param x Age.
+#' An annuity-due (`due = TRUE`) pays at the start of each year, the first
+#' payment now; an immediate annuity (`due = FALSE`) pays at the end of each
+#' year. With a term `n` the payments stop after n years (a temporary
+#' annuity); without one they continue for life.
+#'
+#' An assurance pays at the end of the year of death. Without a term it is a
+#' whole-life assurance; with a term `n` it is a term assurance (death within
+#' n years only) or, with `endowment = TRUE`, an endowment assurance (death
+#' within n years, or survival to the end of them).
+#'
+#' @param x The age of the life. It must be an age in the basis.
 #' @inheritParams sc_factors
-#' @param due Annuity-due (`TRUE`) or immediate.
-#' @param endowment Endowment assurance rather than term.
-#' @return A number.
+#' @param n For `sc_annuity()`, the most yearly payments made; for
+#'   `sc_assurance()`, the term in years. Left `NULL`: the whole of life.
+#' @param due `TRUE`: an annuity-due, paid in advance (`äx`, or `äx:n` with
+#'   a term). `FALSE`: an immediate annuity, paid in arrears (ax = äx - 1, or
+#'   with a term ax:n = äx:n - 1 + nEx).
+#' @param endowment Used only with `n`. `FALSE`: the term assurance
+#'   A¹x:n = (Mx - Mx+n) / Dx. `TRUE`: the endowment assurance
+#'   Ax:n = A¹x:n + nEx, which also pays on survival.
+#' @return A number, the factor: multiply it by the yearly payment (or the
+#'   sum assured) to get the expected present value. An error if age `x` is
+#'   not in the basis.
 #' @examples
-#' sc_annuity(65, i = 0.04)
+#' sc_annuity(65, i = 0.04)                         # annuity-due for life
+#' sc_annuity(65, i = 0.04, n = 10, due = FALSE)    # immediate annuity for 10 years
 #' sc_assurance(40, i = 0.04, n = 20)
 #' @export
 sc_annuity <- function(x, basis = NULL, df = NULL, ..., i = 0.04, n = NULL, due = TRUE) {
@@ -415,18 +562,36 @@ sc_assurance <- function(x, basis = NULL, df = NULL, ..., i = 0.04, n = NULL, en
 
 #' Net premium grid
 #'
-#' Annual net (equivalence-principle) premium per `per` of sum assured: an
-#' age x term grid, payable in advance. `product` = term / endowment /
-#' whole-life. P = per A / a-due with no expense loading and no margin: a
-#' pure risk premium.
+#' Computes a grid of annual net premiums by age and policy term for a term
+#' assurance, an endowment or a whole-life policy. The net premium is the
+#' level yearly amount, paid in advance while the policy is in force, whose
+#' expected present value equals that of the benefit (the equivalence
+#' principle): P = per * A / ä, with A the assurance factor and ä the
+#' annuity-due factor of [sc_factors()]. It carries no expense loading and no
+#' profit margin: a pure risk premium.
 #'
 #' @inheritParams sc_commutation
-#' @param product `"term"`, `"endowment"` or `"whole-life"`.
-#' @param ages `c(from, to)` for the age grid (default 20 to 65).
-#' @param step Age step of the grid.
-#' @param terms Policy terms (columns `n=10`, ...); ignored for whole-life.
-#' @param per Sum assured the premium is quoted per.
-#' @return A `scelo_table`.
+#' @param product The benefit priced (capitals ignored):
+#'   * `"term"`: the sum assured on death within the term,
+#'     P = per * A¹x:n / äx:n;
+#'   * `"endowment"` (anything starting with `endow`): the sum assured on
+#'     death within the term or on survival to its end,
+#'     P = per * Ax:n / äx:n;
+#'   * `"whole-life"` (anything starting with `whole`, such as
+#'     `"whole_life"`): the sum assured on death whenever it happens,
+#'     premiums payable for life, P = per * Mx / Nx.
+#' @param ages `c(from, to)`: the first and last age of the grid. Left
+#'   `NULL`: 20 to 65.
+#' @param step The spacing of the ages in the grid, in years.
+#' @param terms The policy terms in years, one column each. Ignored for
+#'   whole-life.
+#' @param per The sum assured the premium is quoted for: 1000 gives a
+#'   premium per 1,000 of cover.
+#' @return A `scelo_table`, one row per age: `age`, then one column per term
+#'   named `n=10`, `n=15` and so on (for whole-life, the single column
+#'   `whole life`). A cell is blank (`NA`) where age + term runs past the
+#'   last age of your basis; a Gompertz-Makeham law is extended far enough to
+#'   fill every cell.
 #' @examples
 #' sc_premium(i = 0.04, product = "term")
 #' sc_premium(product = "whole-life", ages = c(30, 60), step = 10)
@@ -485,18 +650,41 @@ sc_premium <- function(basis = NULL, df = NULL, ..., i = 0.04, product = "term",
 
 #' Actual vs expected by age band
 #'
-#' Exposure, actual deaths, expected deaths = sum of exposure x qx(basis),
-#' A/E and crude qx per `band`-year age band, with a total row. `expected`
-#' defaults to the illustrative Makeham basis; pass a qx data frame, a named
-#' qx vector, a `scelo_qx` or Makeham parameters. `by` adds a grouping
-#' column.
+#' Compares the deaths that happened with the deaths a mortality basis
+#' predicts, by age band (an actual-versus-expected, or A/E, study). For each
+#' row, expected deaths = exposure * qx of the expected basis at that age (qx
+#' is the probability of dying within the year). The rows are summed into
+#' `band`-year age bands and A/E = actual deaths / expected deaths. A/E above
+#' 1 means more deaths than the basis predicts (heavier mortality), below 1
+#' fewer. A total row closes the table.
 #'
-#' @param df A data frame with age, deaths and exposure columns.
-#' @param expected The expected mortality basis (see [sc_qx()]).
-#' @param age,deaths,exposure Column names, inferred when `NULL`.
-#' @param band Width of the age bands in years.
-#' @param by A grouping column.
-#' @return A `scelo_table`.
+#' @param df The experience: one row per age (or per finer cell) with an
+#'   age, the deaths observed and the exposure.
+#' @param expected The mortality basis to compare against: a data frame with
+#'   age and qx columns, a numeric vector of qx named by age, a list of
+#'   Gompertz-Makeham parameters, `"makeham"` / `"gompertz"`, or a `scelo_qx`
+#'   ([sc_qx()] describes each). Left `NULL`: Scelo's ILLUSTRATIVE
+#'   Gompertz-Makeham basis. An age the basis does not cover adds no expected
+#'   deaths.
+#' @param age Name of the age column. Left `NULL`, it is found by name:
+#'   `age`, `age_at_entry`, `attained_age`, `x` and similar.
+#' @param deaths Name of the column of deaths observed. Found by name:
+#'   `deaths`, `d`, `dx`, `actual_deaths`, `died`, `events`, `actual`. A
+#'   blank cell counts as 0.
+#' @param exposure Name of the exposure column: the lives or life-years at
+#'   risk. Found by name: `exposure`, `exposed_to_risk`, `etr`,
+#'   `person_years`, `policy_years` and similar. A row with a missing age or
+#'   exposure is left out.
+#' @param band The width of the age bands in years: 5 gives 60–64, 65–69
+#'   and so on; 1 gives single ages.
+#' @param by Name of a column to split the study by (sex, smoker status,
+#'   product): one block of age bands per value. The total row is for all
+#'   values together.
+#' @return A `scelo_table`: one row per age band (per value of `by` when
+#'   given), then a `total` row, with the columns `age band`, `exposure`,
+#'   `actual deaths`, `expected deaths`, `A/E` (actual / expected) and
+#'   `crude qx` (actual deaths / exposure). With `by`, its column comes first
+#'   and reads `all` on the total row.
 #' @examples
 #' x <- data.frame(age = rep(60:69, each = 3), deaths = rep(c(1, 0, 2), 10), exposure = 100)
 #' sc_ae(x)
@@ -553,17 +741,46 @@ sc_ae <- function(df, expected = NULL, age = NULL, deaths = NULL, exposure = NUL
 
 #' Group a policy file into model points
 #'
-#' Age band x sex x term: count, total sum assured, mean premium, mean age.
-#' The output matches lifelib's basic_term model-point table, so it feeds
-#' [sc_basicterm()] / [sc_lifelib_run()] directly.
+#' Groups a policy-by-policy file into model points: one row for each age
+#' band, sex and policy term, standing for all the policies in it. Model
+#' points let a projection run on a few hundred rows instead of on every
+#' policy. The columns have the names of lifelib's basic_term model-point
+#' table.
 #'
-#' @param df A policy file.
-#' @param age,sex,term,sum_assured,premium_col Column names, inferred when
-#'   `NULL` (sex, term, sum assured and premium are optional).
-#' @param band Width of the age bands in years.
-#' @return A `scelo_table` with `model_point_id`, `age_band`,
-#'   `age_at_entry`, `sex`, `policy_term`, `policy_count`, `sum_assured`,
-#'   `premium_pp`.
+#' @param df The policy file, one row per policy.
+#' @param age Name of the column of age at entry. Left `NULL`, it is found
+#'   by name: `age`, `age_at_entry`, `issue_age` and similar. Rows without an
+#'   age are left out.
+#' @param sex Name of the sex column (found by name: `sex`, `gender`).
+#'   Values are cut to their first letter in capitals (`M`, `F`); a blank
+#'   becomes `?`. Without a sex column all policies are grouped under `all`.
+#' @param term Name of the column of policy term in years (found by name:
+#'   `policy_term`, `term`, `term_years`). Without one, the grouping is by
+#'   age band and sex only.
+#' @param sum_assured Name of the sum assured column (found by name:
+#'   `sum_assured`, `sa`, `face_amount`, `benefit`, `sum_insured`). Without
+#'   one it is 0.
+#' @param premium_col Name of the column of premium per policy (found by
+#'   name: `premium_pp`, `premium`, `annual_premium`, `monthly_premium`,
+#'   `prem`). Without one the mean is 0.
+#' @param band The width of the age bands in years.
+#' @return A `scelo_table`, one row per group, with the columns
+#'   * `model_point_id`: `MP0001`, `MP0002` and so on;
+#'   * `age_band`: for example `30–34`;
+#'   * `age_at_entry`: the mean age of the group, rounded to a whole year;
+#'   * `sex` and `policy_term`: the values grouped on;
+#'   * `policy_count`: the number of policies in the group;
+#'   * `sum_assured`: the mean sum assured per policy (`policy_count` ×
+#'     `sum_assured` is the group's total);
+#'   * `premium_pp`: the mean premium per policy.
+#'
+#'   The table goes straight into [sc_basicterm()], [sc_csm()] and
+#'   [sc_scr_life()], which multiply each row by its `policy_count`. (Before
+#'   0.1.3 `sum_assured` held the group's total, so a projection of the
+#'   grouped table counted it `policy_count` times.)
+#'
+#'   Grouping loses the differences inside a band: compare a liability figure
+#'   on the grouped and the ungrouped file before relying on it.
 #' @examples
 #' sc_model_points(sc_sample("lifelib-mp"))
 #' @export
@@ -598,7 +815,7 @@ sc_model_points <- function(df, age = NULL, sex = NULL, term = NULL, sum_assured
     first <- match(uk, key)
     cnt <- tabulate(gi, nbins = length(uk))
     age_mean <- as.numeric(rowsum(agev, gi)) / cnt
-    sa_sum <- as.numeric(rowsum(sav, gi))
+    sa_mean <- as.numeric(rowsum(sav, gi)) / cnt
     prem_mean <- as.numeric(rowsum(premv, gi)) / cnt
     g_band <- bandv[first]
     g_sex <- sexv[first]
@@ -611,12 +828,12 @@ sc_model_points <- function(df, age = NULL, sex = NULL, term = NULL, sum_assured
       sex = g_sex[o],
       policy_term = g_term[o],
       policy_count = cnt[o],
-      sum_assured = sa_sum[o],
+      sum_assured = sa_mean[o],
       premium_pp = prem_mean[o],
       stringsAsFactors = FALSE
     )
     sc_table(out, title = sprintf("Model points · %s policies → %d groups", .sc_int_comma(nrow(df)), nrow(out)), basis = sprintf("%sy bands", format(band)), stage = "hard", notes = c(
-      sprintf("Grouped by %s-year age band%s%s: policy_count = policies in the group, sum_assured = total, premium_pp = mean per policy, age_at_entry = group mean (rounded). Shape matches lifelib's basic_term model-point table.",
+      sprintf("Grouped by %s-year age band%s%s: policy_count = policies in the group, sum_assured and premium_pp = mean per policy, age_at_entry = group mean (rounded). Shape matches lifelib's basic_term model-point table: policy_count × sum_assured is the group's total.",
               format(band), if (!is.null(s)) " × sex" else "", if (!is.null(t)) " × policy term" else ""),
       "Grouping loses within-band heterogeneity: validate a liability metric on grouped vs seriatim before relying on it."
     ))
@@ -627,12 +844,16 @@ sc_model_points <- function(df, age = NULL, sex = NULL, term = NULL, sum_assured
 
 #' Survival curve from a qx vector
 #'
-#' tpx from the qx of one life: the survival curve (duration 0 to n) or a
-#' single t-year probability from the first age.
+#' Turns a run of yearly death probabilities qx into survival probabilities
+#' tpx: the chance that the life is still alive t years on.
 #'
-#' @param q Numeric vector of qx (names, if any, are ignored).
-#' @param t A duration; `NULL` for the whole curve.
-#' @return A named numeric vector (names = durations), or one number.
+#' @param q Numeric vector of qx (the probability of dying within the year)
+#'   for consecutive ages, starting at the life's present age. Names, if
+#'   any, are ignored.
+#' @param t A number of years. Left `NULL`, the whole curve is returned.
+#' @return Without `t`: a numeric vector of tpx named by the years 0, 1, ...,
+#'   `length(q)`, starting at 1. With `t`: the single probability of
+#'   surviving t years.
 #' @examples
 #' sc_survival(c(0.1, 0.2, 1))
 #' sc_survival(c(0.1, 0.2, 1), t = 2)
@@ -645,12 +866,18 @@ sc_survival <- function(q, t = NULL) {
 
 #' Life expectancy from a qx vector
 #'
-#' Complete (ex, uniform deaths: curtate + 1/2) or curtate life expectancy
-#' from the qx of one life.
+#' Computes the expected number of further years of life from a run of yearly
+#' death probabilities qx starting at the life's present age. The curtate
+#' expectation counts whole years survived: the sum of tpx (the probability
+#' of surviving t years) over t = 1, 2, ... The complete expectation adds
+#' half a year, taking deaths to fall evenly over each year. Give qx up to
+#' the end of the table: a vector cut short understates the expectation.
 #'
-#' @param q Numeric vector of qx.
-#' @param curtate Curtate (`TRUE`) or complete expectancy.
-#' @return A number.
+#' @param q Numeric vector of qx (the probability of dying within the year)
+#'   for consecutive ages, starting at the life's present age.
+#' @param curtate `FALSE`: the complete expectation of life (curtate + 0.5).
+#'   `TRUE`: the curtate expectation (whole years only).
+#' @return A number: the expectation of life in years.
 #' @examples
 #' sc_life_expectancy(sc_makeham(40:110))
 #' @export
@@ -661,11 +888,14 @@ sc_life_expectancy <- function(q, curtate = FALSE) {
 
 #' Close a mortality table
 #'
-#' Set qx = 1 at the last age (or at `omega`), truncating beyond it.
+#' Closes a mortality table: sets qx (the probability of dying within the
+#' year) to 1 at the last age, so that nobody survives beyond it.
 #'
-#' @param q A named numeric vector of qx by age (unnamed: ages 0, 1, ...).
-#' @param omega The closing age.
-#' @return The closed vector.
+#' @param q A numeric vector of qx named by age (unnamed: ages 0, 1, ...).
+#' @param omega The limiting age: ages above it are dropped and the last age
+#'   left is closed. Left `NULL`, the table is closed at the last age it
+#'   has.
+#' @return The vector, ending in qx = 1.
 #' @examples
 #' sc_close_table(sc_makeham(60:120), omega = 110)
 #' @export
@@ -684,18 +914,32 @@ sc_close_table <- function(q, omega = NULL) {
 
 #' Whittaker-Henderson graduation
 #'
-#' Minimise sum of w (g - u)^2 + h sum of (Delta^z g)^2. Returns crude and
-#' graduated qx and the residuals. `crude` is qx by age (a named numeric
-#' vector) or a data frame with age + deaths + exposure (weights default to
-#' exposure). Graduates log qx by default (`log = TRUE`) so the smoothed
-#' rates stay positive; h = smoothness, z = difference order.
+#' Smooths crude mortality rates by age into a graduated curve, with the
+#' Whittaker-Henderson method. The graduated rates g minimise
+#' `sum(w * (g - u)^2) + h * sum((Delta^z g)^2)`, where u are the crude
+#' rates, w the weights and Delta^z g the z-th differences of g across ages.
+#' The first part keeps the curve close to the data, the second keeps it
+#' smooth, and `h` sets the balance between the two. Check the signs of the
+#' residuals before adopting a graduation.
 #'
-#' @param crude A named numeric vector of crude qx by age, or a data frame.
-#' @param weights Weights per age (`NULL`: exposure when available, else 1).
-#' @param h Smoothing parameter.
-#' @param z Order of the difference penalty.
-#' @param log Graduate on the log scale.
-#' @return A `scelo_table`: age, crude, graduated, residual, weight.
+#' @param crude The crude rates: a numeric vector of qx (the probability of
+#'   dying within the year) named by age (unnamed: ages 0, 1, ...), or a data
+#'   frame with an age column and deaths and exposure columns (or a qx
+#'   column), read as [sc_qx()] reads a frame.
+#' @param weights One weight per age: how much each crude rate is trusted.
+#'   Left `NULL`: the exposure at each age when `crude` is a frame with an
+#'   exposure column, otherwise equal weights. Weights are rescaled to
+#'   average 1, so `h` means the same whatever their size.
+#' @param h The smoothing parameter: the larger it is, the smoother the
+#'   curve and the further it may move from the crude rates.
+#' @param z The order of the differences penalised: 2 penalises curvature
+#'   (pulls towards a straight line), 3 penalises change of curvature (pulls
+#'   towards a parabola).
+#' @param log `TRUE`: graduate log qx, so the graduated rates stay positive
+#'   (an age with a crude rate of 0 gets weight 0). `FALSE`: graduate qx
+#'   itself.
+#' @return A `scelo_table`, one row per age: `age`, `crude`, `graduated`,
+#'   `residual` (crude - graduated) and `weight` (after rescaling).
 #' @examples
 #' crude <- sc_makeham(30:89) * exp(rnorm(60, 0, 0.15))
 #' sc_graduate(crude, h = 100)
@@ -752,23 +996,43 @@ sc_graduate <- function(crude, weights = NULL, h = 100, z = 2, log = TRUE) {
 
 #' Lee-Carter mortality projection
 #'
-#' SVD fit of log m(x, t) = a_x + b_x k_t on a long (year, age, qx or mx)
-#' file, with constraints sum b_x = 1, sum k_t = 0, and a
-#' random-walk-with-drift forecast of k_t. The forecast table gives the
-#' projected rate at `headline_age` with a 95 percent interval (drift
-#' uncertainty and innovation variance), plus the implied annual
-#' improvement in the notes.
+#' Fits the Lee-Carter mortality model to rates by year and age, and projects
+#' mortality forward. The model is `log m(x, t) = a_x + b_x * k_t`: a_x is
+#' the average log rate at age x, k_t the level of mortality in year t, and
+#' b_x how strongly age x follows it. It is fitted by a singular value
+#' decomposition (SVD) of the log rates, with the sum of b_x set to 1 and the
+#' sum of k_t set to 0; k_t is then projected as a random walk with drift.
 #'
-#' @param df A data frame with year, age and rate columns.
-#' @param year,age,rate Column names, inferred when `NULL` (`rate`: qx,
-#'   else mx).
-#' @param horizon Years to project.
-#' @param headline_age Age reported in the forecast table (nearest
-#'   available).
-#' @return A `scelo_lee_carter`: a list with `ax`, `bx` (named by age),
-#'   `kt` (named by year), `drift`, `drift_se`, `forecast` (a
-#'   `scelo_table`) and `explained` (share of variance in the first
-#'   component).
+#' @param df Rates in long form: one row per year and age. Rates must be
+#'   positive; an age with a gap in any year is left out. At least 3 years
+#'   and 2 ages are needed.
+#' @param year Name of the calendar-year column. Left `NULL`, it is found by
+#'   name: `year`, `calendar_year`, `cal_year`, `period`, `yr`.
+#' @param age Name of the age column. Left `NULL`, it is found by name:
+#'   `age`, `attained_age`, `x` and similar.
+#' @param rate Name of the rate column: qx (the probability of dying within
+#'   the year) or the central rate mx. Left `NULL`, a qx column is found by
+#'   name (`qx`, `q_x`, `mortality`, `mortality_rate`, `death_rate`), failing
+#'   that an mx column (`mx`, `m_x`, `central_rate`, `hazard`, `mu`).
+#' @param horizon The number of years to project beyond the last year of the
+#'   data.
+#' @param headline_age The age whose projected rate is tabulated. The
+#'   nearest fitted age is used when this one is not in the data.
+#' @return A `scelo_lee_carter`: a list with
+#'   * `ax`: a_x, the average log rate at each age (named by age);
+#'   * `bx`: b_x, how strongly each age follows the time index (named by age;
+#'     sums to 1);
+#'   * `kt`: k_t, the level of mortality in each fitted year (named by year;
+#'     sums to 0);
+#'   * `drift`: the average yearly change in k_t (negative when mortality is
+#'     improving), and `drift_se`, its standard error;
+#'   * `forecast`: a `scelo_table` with one row per projected year: `year`,
+#'     `kt`, `rate@<age>` (the projected rate at the headline age), `lower95`
+#'     and `upper95` (a 95 % interval from the uncertainty of the drift and
+#'     the year-to-year variation). Its notes give the implied yearly
+#'     improvement;
+#'   * `explained`: the share (0 to 1) of the variation in the log rates that
+#'     the first SVD component explains.
 #' @examples
 #' d <- expand.grid(year = 1990:2019, age = 50:90)
 #' d$qx <- exp(-9 + 0.09 * d$age - 0.015 * (d$year - 1990))
@@ -867,15 +1131,36 @@ print.scelo_lee_carter <- function(x, ...) {
 
 #' Kaplan-Meier survival
 #'
-#' Time, number at risk, events, censored, S(t), Greenwood standard error
-#' and 95 percent log(-log S) bounds, optionally per group.
+#' Estimates a survival curve from observed durations, some of them cut short
+#' (the Kaplan-Meier estimator). Each row is one life or policy: how long it
+#' was observed, and whether the observation ended with the event (a death, a
+#' claim, a lapse) or was censored (still alive or in force when observation
+#' stopped). The estimate of surviving beyond time t is the product, over the
+#' event times up to t, of (1 - d / n), with d the events at that time and n
+#' the number still at risk just before it. Censored rows count in n until
+#' they leave.
 #'
-#' @param df A data frame with a duration and an event column.
-#' @param duration,event Column names, inferred when `NULL`. Event values
-#'   1 / TRUE / yes / y / dead / died / event / claim / lapsed count as
-#'   events; anything else is censored.
-#' @param by A grouping column.
-#' @return A `scelo_table`.
+#' @param df One row per life or policy.
+#' @param duration Name of the column of time observed, in any one unit
+#'   (years, months, days). Left `NULL`, it is found by name: `duration`,
+#'   `time`, `t`, `survival_time`, `policy_duration`, `tenure`.
+#' @param event Name of the column saying whether the event happened. The
+#'   values `1`, `TRUE`, `yes`, `y`, `dead`, `died`, `event`, `claim` and
+#'   `lapsed` (capitals ignored) count as the event; anything else counts as
+#'   censored. Left `NULL`, the column is found by name: `event`, `status`,
+#'   `died`, `death`, `claimed`, `lapsed`.
+#' @param by Name of a column to split by: one curve per value.
+#' @return A `scelo_table`: one row per time at which an event happened (per
+#'   value of `by` when given, in a first column of that name), with the
+#'   columns
+#'   * `time`: the event time;
+#'   * `at_risk`: the number still under observation just before it;
+#'   * `events`: the number of events at that time;
+#'   * `censored`: the number censored at exactly that time;
+#'   * `S`: the estimated probability of surviving beyond that time;
+#'   * `se`: the standard error of S (Greenwood's formula);
+#'   * `lower95`, `upper95`: 95 % confidence bounds for S, worked on the
+#'     log(-log S) scale so that they stay between 0 and 1.
 #' @examples
 #' sc_kaplan_meier(data.frame(time = c(1, 2, 2, 3, 5, 8, 8, 9), status = c(1, 1, 0, 1, 0, 1, 1, 0)))
 #' @export
@@ -929,24 +1214,40 @@ sc_kaplan_meier <- function(df, duration = NULL, event = NULL, by = NULL) {
 
 #' Central exposure by age
 #'
-#' Policy-years at risk by attained age (and calendar year), from start / end
-#' dates, with deaths if `event` is given. Age is attained age from `birth`
-#' (or the entry `age_col` advanced from `start`); each policy's time at
-#' risk is split across the integer ages (age last birthday) it passes
-#' through.
+#' Computes the central exposure to risk by age from policy start and end
+#' dates: the policy-years lived at each age, with the deaths. The time
+#' between each policy's start and end is cut at its birthdays, and each
+#' piece is added to the whole age the life had then (age last birthday).
+#' With an `event` column, a death is counted at the age at exit. Deaths over
+#' exposure is then a central rate of mortality, which [sc_mx_to_qx()] turns
+#' into qx.
 #'
-#' @param df A data frame.
-#' @param start,end Date column names (ISO dates, Date or POSIXt).
-#' @param birth Date-of-birth column; when `NULL`, `age_col` (entry age) is
-#'   used.
-#' @param age_col Entry-age column, inferred when `NULL` and `birth` is not
-#'   given.
-#' @param event Event column (1 / TRUE / yes / dead / died / event / claim
-#'   count as deaths).
-#' @param by_year Split the exposure by calendar year as well.
-#' @param age_basis Age definition; only `"last"` (age last birthday) is
-#'   implemented.
-#' @return A `scelo_table`: age, (year), exposure, deaths, crude_qx.
+#' @param df One row per policy or life.
+#' @param start Name of the column with the date observation starts: a
+#'   `Date`, a date-time, or text. Text is best written as `2020-01-31`;
+#'   `2020/01/31`, `01/31/2020` (month first; day first only when the first
+#'   date cannot be read month first), `31-01-2020` and `20200131` are also
+#'   read, one form for the whole column.
+#' @param end Name of the column with the date observation ends: death, exit
+#'   or the end of the study. A row with a missing date, or whose end is not
+#'   after its start, is left out.
+#' @param birth Name of the date-of-birth column. Age at the start is then
+#'   (start - birth) in days / 365.25. Left `NULL`, `age_col` is used.
+#' @param age_col Name of the column of age at the start date (it may be
+#'   fractional), used when `birth` is not given. Left `NULL`, it is found by
+#'   name: `age`, `age_at_entry`, `issue_age` and similar.
+#' @param event Name of the column saying whether observation ended in
+#'   death: `1`, `TRUE`, `yes`, `y`, `dead`, `died`, `event` and `claim`
+#'   (capitals ignored) count as a death, anything else does not. Left
+#'   `NULL`, no deaths are counted.
+#' @param by_year `TRUE`: split the exposure by calendar year as well,
+#'   adding a `year` column. Each piece between two birthdays goes to the
+#'   calendar year in which it starts.
+#' @param age_basis The age definition. Only `"last"` (age last birthday) is
+#'   implemented, and the argument has no effect.
+#' @return A `scelo_table`, one row per age (per age and year with
+#'   `by_year`): `age`, `year` (with `by_year`), `exposure` (policy-years),
+#'   `deaths` and `crude_qx` (deaths / exposure, a central rate).
 #' @examples
 #' sc_exposure(data.frame(start = "2020-01-01", end = "2022-01-01", age = 40.5, died = 1),
 #'             "start", "end", event = "died")
@@ -1012,26 +1313,39 @@ sc_exposure <- function(df, start, end, birth = NULL, age_col = NULL, event = NU
 
 #' Scelo's illustrative BasicTerm assumptions
 #'
-#' The assumption set [sc_basicterm()] projects with (apps/web
-#' lifelibBasicTerm.ts DEFAULT_ASSUMPTIONS): Makeham mortality, a level
-#' annual lapse rate, per-policy acquisition and monthly maintenance
-#' expenses, a flat discount rate and the pricing loading used when the
-#' model-point file carries no premium. Override any of them by name.
+#' Holds the assumptions of the BasicTerm projection ([sc_basicterm()]):
+#' mortality, lapses, expenses, discounting, and the dials the solvency
+#' stresses turn. The defaults are Scelo's ILLUSTRATIVE basis, the one Scelo
+#' IDE uses. They are not a priced or published basis: replace them before
+#' relying on a figure. Change any of them by name, as in
+#' `sc_basicterm_assumptions(lapse_rate = 0.08)`.
 #'
-#' @param mort_A,mort_B,mort_c Makeham parameters of q = clamp(A + B c^x, 0, 0.95).
-#' @param lapse_rate Annual lapse rate.
-#' @param expense_acq_pp Acquisition expense per policy at issue.
-#' @param expense_maint_pp_mth Maintenance expense per policy-month.
-#' @param disc_rate Annual discount rate.
-#' @param pricing_loading Loading on SA q / 12 when premiums are derived.
-#' @param mort_mult Multiplier on every qx (the mortality / longevity shocks).
-#' @param lapse_mult Multiplier on the annual lapse rate.
-#' @param mass_lapse Share of policies lapsing at once at the valuation date.
-#' @param expense_mult Multiplier on both expenses.
-#' @param expense_inflation Annual growth of the maintenance expense.
-#' @param cat_add Addition to qx in the first projection year (the CAT shock).
-#' @param premium_mult Multiplier on premiums.
-#' @return A named list.
+#' @param mort_A,mort_B,mort_c Annual mortality is
+#'   `q(x) = A + B * c^x` at age x, kept between 0 and 0.95. These are A, B
+#'   and c.
+#' @param lapse_rate The share of in-force policies that lapse each year
+#'   (applied month by month).
+#' @param expense_acq_pp The acquisition expense per policy, paid once at
+#'   issue (only by policies with no duration yet).
+#' @param expense_maint_pp_mth The maintenance expense per in-force policy
+#'   per month.
+#' @param disc_rate The annual effective discount rate for the present
+#'   values.
+#' @param pricing_loading Used only when the model-point file has no premium
+#'   column: the monthly premium is then sum assured * q(age at entry) / 12 *
+#'   this loading.
+#' @param mort_mult Multiplies every mortality rate (1.15 is the +15 %
+#'   mortality stress).
+#' @param lapse_mult Multiplies the annual lapse rate.
+#' @param mass_lapse The share of policies that lapse at once at the
+#'   valuation date (0.4 is 40 %).
+#' @param expense_mult Multiplies both expenses.
+#' @param expense_inflation The yearly growth of the maintenance expense
+#'   (0.01 is 1 % a year).
+#' @param cat_add Added to the annual mortality rate in the first 12 months
+#'   (the catastrophe stress).
+#' @param premium_mult Multiplies every premium (2 doubles them).
+#' @return A named list of the fifteen assumptions.
 #' @examples
 #' sc_basicterm_assumptions(lapse_rate = 0.08)
 #' @export
@@ -1045,22 +1359,53 @@ sc_basicterm_assumptions <- function(mort_A = 0.00022, mort_B = 2.7e-6, mort_c =
 
 #' BasicTerm monthly projection
 #'
-#' Monthly term-life projection of a model-point file with lifelib
-#' BasicTerm_ME semantics, in base R. Columns inferred: age_at_entry,
-#' sum_assured, policy_term, and optionally sex, policy_count,
-#' duration_mth, premium_pp. Mortality is Makeham q = clamp(A + B c^x, 0,
-#' 0.95) converted to monthly; level annual lapse; acquisition expense once
-#' at issue, maintenance monthly; premiums default to SA q / 12 x loading
-#' when the file has none. Returns the aggregate monthly cash flows with
-#' PVs (attribute `pv`) and the break-even month (attribute
-#' `break_even_month`, also in the notes).
+#' Projects a book of term-life policies month by month: premiums, claims,
+#' expenses and policies in force, with their present values. It follows
+#' lifelib's BasicTerm_ME model, in base R, on Scelo's ILLUSTRATIVE
+#' assumptions. Each model point runs from its present duration to the end of
+#' its term. Every month some policyholders die (their sum assured is paid as
+#' a claim), some of the others lapse, and those in force pay a premium and
+#' cost a maintenance expense; a policy at issue also costs an acquisition
+#' expense.
 #'
-#' @param mp A model-point file (see [sc_model_points()]).
-#' @param assumptions A list as from [sc_basicterm_assumptions()]; missing
-#'   entries take the defaults.
-#' @param max_months Projection cap in months.
-#' @return A `scelo_table`: month, premiums, claims, expenses, net_cf,
-#'   discount, pv_net_cf.
+#' @param mp The model-point file: one row per policy, or per group of
+#'   identical policies. Its columns are found by name (capitals and
+#'   punctuation ignored):
+#'   * age at entry (`age_at_entry`, `age`, `issue_age`): needed;
+#'   * sum assured per policy (`sum_assured`, `sa`, `face_amount`, `benefit`,
+#'     `sum_insured`): needed;
+#'   * policy term in years (`policy_term`, `term`, `term_years`): needed;
+#'   * number of policies the row stands for (`policy_count`, `count`, `n`,
+#'     `policies`): 1 when there is no such column;
+#'   * months already in force (`duration_mth`, `duration_months`,
+#'     `duration`, `dur_mth`, `elapsed_mth`): 0 when there is no such column;
+#'   * monthly premium per policy (`premium_pp`, `premium`,
+#'     `monthly_premium`, `prem`; a column whose name contains `annual` or
+#'     ends in `_pa` is divided by 12). Without a premium column the premium
+#'     is sum assured * q(age at entry) / 12 * `pricing_loading`.
+#'
+#'   A row with a missing or non-positive age, sum assured or term is
+#'   dropped, and the notes say how many were. A sex column is not used:
+#'   mortality is the same for everyone.
+#' @param assumptions The basis: a list as from [sc_basicterm_assumptions()]
+#'   (a list naming only some assumptions keeps the defaults for the rest;
+#'   an unknown name is an error). Left `NULL`: the illustrative defaults.
+#' @param max_months The most months projected.
+#' @return A `scelo_table`, one row per month, with the columns
+#'   * `month`: 0 for the first month;
+#'   * `premiums`, `claims`, `expenses`: the cash flows of the month, for the
+#'     whole book;
+#'   * `net_cf`: premiums - claims - expenses;
+#'   * `discount`: the discount factor at `disc_rate`;
+#'   * `pv_net_cf`: net_cf * discount;
+#'   * `inforce_policies`, `inforce_sum_assured`: the policies and the sum
+#'     assured in force at the start of the month.
+#'
+#'   Its attributes hold `pv` (a list of the present values of `premiums`,
+#'   `claims`, `expenses` and `net`), `break_even_month` (the first month by
+#'   which the running total of undiscounted net cash flow is no longer
+#'   negative, or `NA`), `assumptions` and `model_points` (the rows used).
+#'   The notes repeat the present values and the basis.
 #' @examples
 #' bt <- sc_basicterm(sc_sample("lifelib-mp"))
 #' attr(bt, "pv")
@@ -1175,9 +1520,14 @@ sc_basicterm <- function(mp, assumptions = NULL, max_months = 1200) {
 
 #' Solvency II standard-formula life underwriting shocks
 #'
-#' mortality +15 %, longevity -20 %, lapse up / down 50 %, mass lapse 40 %,
-#' expenses +10 % with +1 % p.a. inflation, CAT +0.15 % mortality in year 1
-#' (Delegated Regulation, Arts. 137-143).
+#' The Solvency II standard-formula stresses for life underwriting risk that
+#' [sc_scr_life()] applies (Delegated Regulation (EU) 2015/35, Articles 137
+#' to 143): `mortality` (+15 % on every mortality rate), `longevity` (-20 %
+#' on every mortality rate), `lapse_up` and `lapse_down` (+50 % and -50 % on
+#' the lapse rate), `lapse_mass` (40 % of policies lapse at once), `expense`
+#' (+10 % on expenses), `expense_inflation` (1 % a year more expense
+#' inflation) and `cat` (0.0015 added to mortality rates in the first year:
+#' the catastrophe stress).
 #' @format A named numeric vector.
 #' @export
 SC_SII_LIFE_SHOCKS <- c(mortality = 0.15, longevity = -0.20, lapse_up = 0.50, lapse_down = -0.50, lapse_mass = 0.40, expense = 0.10, expense_inflation = 0.01, cat = 0.0015)
@@ -1189,21 +1539,45 @@ SC_SII_LIFE_SHOCKS <- c(mortality = 0.15, longevity = -0.20, lapse_up = 0.50, la
 
 #' Solvency II life SCR on the BasicTerm projection
 #'
-#' Each sub-risk re-runs the projection under its standard-formula shock
-#' (mortality +15 %, longevity -20 %, lapse up / down 50 % and a 40 % mass
-#' lapse (the worst of the three counts), expenses +10 % with 1 % inflation,
-#' CAT +0.15 % mortality in year 1) and takes the increase in the
-#' best-estimate liability (PV outflows - PV premiums), floored at zero; the
-#' charges are aggregated with the standard-formula life correlation matrix.
-#' Disability and revision are not modelled for term business and enter as
-#' zero.
+#' Computes the Solvency II standard-formula solvency capital requirement
+#' (SCR) for the life underwriting risk of a term-life book. The SCR is the
+#' capital needed to withstand a loss expected once in 200 years. For each
+#' sub-risk the BasicTerm projection ([sc_basicterm()]) is run again under
+#' the prescribed stress, and the capital charge is the rise in the
+#' best-estimate liability (BEL: the present value of claims and expenses
+#' less that of premiums), never less than zero. The charges are then
+#' combined with the standard-formula correlation matrix,
+#' `SCR = sqrt(v' rho v)`, which comes to less than their sum: the difference
+#' is the diversification benefit.
 #'
-#' @param mp A model-point file.
-#' @param assumptions A list as from [sc_basicterm_assumptions()].
-#' @param shocks Named overrides of [SC_SII_LIFE_SHOCKS].
-#' @param corr Correlation matrix (default [SC_SII_LIFE_CORR]).
-#' @return A `scelo_table` (the [sc_aggregate_scr()] table) with attributes
-#'   `scr`, `bel`, `charges`, `lapse`, `shocks`.
+#' The stresses ([SC_SII_LIFE_SHOCKS]): mortality rates +15 %; longevity,
+#' mortality rates -20 %; lapse, the worst of lapse rates +50 %, lapse rates
+#' -50 % and 40 % of policies lapsing at once; expenses +10 % with 1 % a year
+#' more inflation; catastrophe, 0.0015 added to mortality rates in the first
+#' year. Disability and revision risk do not arise on term assurance and
+#' are 0. The projection basis is illustrative: replace the assumptions
+#' before relying on the figure.
+#'
+#' @param mp The model-point file, as [sc_basicterm()] reads it.
+#' @param assumptions The basis before stress: a list as from
+#'   [sc_basicterm_assumptions()]. Left `NULL`: the illustrative defaults.
+#' @param shocks Stresses to use in place of the standard ones, as a named
+#'   vector with any of `mortality`, `longevity`, `lapse_up`, `lapse_down`,
+#'   `lapse_mass`, `expense`, `expense_inflation`, `cat`. A name left out
+#'   keeps its standard value.
+#' @param corr The correlation matrix between the sub-risks, with their
+#'   names on rows and columns. Left `NULL`: the Solvency II life matrix
+#'   ([SC_SII_LIFE_CORR]).
+#' @return A `scelo_table` with one row per sub-risk (`mortality`,
+#'   `longevity`, `disability`, `lapse`, `expense`, `revision`, `cat`), then
+#'   the rows `sum` (the charges added up), `SCR` and `diversification`
+#'   (SCR - sum). Columns: `module` (the row's name), `charge` (the capital
+#'   charge), `marginal` (the sub-risk's contribution to the SCR after
+#'   diversification) and `share` (that contribution as a share of the SCR).
+#'
+#'   Its attributes hold `scr`, `bel` (before stress), `charges`, `lapse`
+#'   (the three lapse results, `up`, `down` and `mass`) and `shocks` (the
+#'   stresses used).
 #' @examples
 #' s <- sc_scr_life(sc_sample("lifelib-mp"))
 #' attr(s, "scr")
@@ -1249,23 +1623,56 @@ sc_scr_life <- function(mp, assumptions = NULL, shocks = NULL, corr = NULL) {
 
 #' IFRS 17 CSM on the BasicTerm projection
 #'
-#' General-model CSM at initial recognition and its coverage-unit
-#' roll-forward. Fulfilment cash flows = PV(claims + expenses) - PV(premiums)
-#' + RA, with RA a fraction `ra` of PV claims (`ra_of = "claims"`) or of PV
-#' outflows. CSM0 = max(-FCF, 0); a negative value is the loss component.
-#' The CSM accretes at the projection's discount rate and is released in
-#' proportion to coverage units (in-force sum assured) each year.
+#' Computes the IFRS 17 contractual service margin (CSM) of a term-life book
+#' when the contracts are first recognised, and releases it over the years of
+#' cover. The CSM is the profit a group of insurance contracts is expected to
+#' earn, not yet recognised: it is set up at the start, so that no profit is
+#' shown on day one, and released to profit or loss as cover is given.
 #'
-#' @param mp A model-point file.
-#' @param assumptions A list as from [sc_basicterm_assumptions()].
-#' @param ra Risk adjustment as a fraction of `ra_of`.
-#' @param ra_of "claims" or "outflows".
-#' @return A `scelo_table` by year (coverage_units, csm_open, release,
-#'   accretion, csm_close) with attributes `csm0`, `loss_component`, `ra`,
-#'   `pv`, `fcf`.
+#' Under the general measurement model (GMM), on the BasicTerm projection
+#' ([sc_basicterm()]):
+#'
+#' * the fulfilment cash flows (FCF) are the present value of claims and
+#'   expenses, less that of premiums, plus the risk adjustment (RA) for
+#'   non-financial risk;
+#' * when the FCF are negative (the premiums more than cover the outgo), the
+#'   CSM at the start is -FCF. When they are positive the contracts are
+#'   onerous: the CSM is 0 and the FCF are the loss component, a loss
+#'   recognised at once;
+#' * each year a share of the CSM is released in proportion to the coverage
+#'   units of the year (the mean sum assured in force) over the discounted
+#'   coverage units still to come, and interest is added to the rest at the
+#'   discount rate.
+#'
+#' The bundled sample `lifelib-mp` is onerous on the illustrative basis
+#' (CSM 0, with a loss component); the second example below triples the
+#' premiums to show a CSM.
+#'
+#' @param mp The model-point file, as [sc_basicterm()] reads it.
+#' @param assumptions The basis: a list as from
+#'   [sc_basicterm_assumptions()]. Left `NULL`: the illustrative defaults.
+#'   Its `disc_rate` is the rate at which the CSM earns interest.
+#' @param ra The risk adjustment, as a fraction of the amount `ra_of` names
+#'   (0.05 is 5 %). 0 means no risk adjustment.
+#' @param ra_of What `ra` is a fraction of:
+#'   * `"claims"`: the present value of claims;
+#'   * `"outflows"` (any value other than `"claims"`): the present value of
+#'     claims and expenses.
+#' @return A `scelo_table`, one row per year of cover, with the columns
+#'   `year`, `coverage_units` (the mean sum assured in force in the year),
+#'   `csm_open` (the CSM at the start of the year), `release` (the amount
+#'   released to profit or loss), `accretion` (the interest added) and
+#'   `csm_close` (csm_open - release + accretion).
+#'
+#'   Its attributes hold `csm0` (the CSM at the start), `loss_component`,
+#'   `ra` (the risk adjustment as an amount), `pv` (the present values of
+#'   premiums, claims and expenses) and `fcf`. The first note states the CSM
+#'   and how it was reached.
 #' @examples
 #' c <- sc_csm(sc_sample("lifelib-mp"), ra = 0.05)
 #' attr(c, "csm0")
+#' c3 <- sc_csm(sc_sample("lifelib-mp"), sc_basicterm_assumptions(premium_mult = 3), ra = 0.05)
+#' attr(c3, "csm0")
 #' @export
 sc_csm <- function(mp, assumptions = NULL, ra = 0, ra_of = "claims") {
   .sc_tool("sc_csm", list(ra = ra), mp, {

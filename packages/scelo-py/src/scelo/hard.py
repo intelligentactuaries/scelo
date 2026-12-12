@@ -30,7 +30,54 @@ __all__ = ["hard", "provenance", "report", "export", "audit", "clear_audit", "en
 
 def hard(table: Union[pd.DataFrame, Table], title: Optional[str] = None, *, basis: Optional[str] = None, note: Optional[str] = None,
          assumptions: Optional[Dict[str, Any]] = None) -> Table:
-    """Stamp a table as hard data: sha256 of its content, timestamp, scelo version, recent audit entries, optional assumption set."""
+    """Stamp a table as a finished result ("hard data") by attaching a record of what it contains and how it was produced.
+
+    The stamp (the table's ``provenance``) holds a fingerprint of the
+    table's content, the time, the software versions, the latest steps of
+    the audit trail and any assumptions you name. From then on the table
+    prints and exports with that line, :func:`provenance` reads the stamp
+    back and :func:`verify` tells whether the numbers have been changed
+    since.
+
+    Parameters
+    ----------
+    table : DataFrame or Table
+        The result to stamp. A plain DataFrame is wrapped as a new
+        :class:`Table`; a Table is stamped in place and returned.
+    title : str, optional
+        A one-line title to set on the table. Default: keep its own.
+    basis : str, optional
+        A one-line statement of the basis the numbers rest on (for
+        example ``"chain ladder · paid · volume-weighted factors"``).
+        Default: keep its own.
+    note : str, optional
+        One caveat to add to the table's notes.
+    assumptions : dict, optional
+        The assumptions behind the numbers, by name (for example
+        ``{"discount_rate": 0.04, "tail": 1.02}``); stored in the stamp.
+
+    Returns
+    -------
+    Table
+        The table with ``stage`` set to ``"hard"`` and ``provenance``
+        holding:
+
+        * ``sha256``: the SHA-256 content hash of the table's cells and
+          column names (a 64-character fingerprint that changes if any
+          value changes).
+        * ``at``: when it was stamped (UTC, ISO 8601).
+        * ``scelo``, ``python``, ``pandas``: the versions used.
+        * ``rows``, ``columns``: its size and column names.
+        * ``trail``: the last 12 audit entries (function, time, input and
+          output hashes), that is, the steps that led here.
+        * ``assumptions``: the dict you passed, when given.
+
+    Examples
+    --------
+    >>> t = sc.hard(pd.DataFrame({"x": [1, 2, 3]}), "three rows", assumptions={"i": 0.04})
+    >>> sc.verify(t)
+    True
+    """
     t = as_table(table, title=title, basis=basis, stage="hard") if not isinstance(table, Table) else table
     if title:
         object.__setattr__(t, "title", title)
@@ -57,18 +104,92 @@ def hard(table: Union[pd.DataFrame, Table], title: Optional[str] = None, *, basi
 
 
 def provenance(table: Any) -> Dict[str, Any]:
-    """The provenance stamp of a hard table (empty dict when it was never stamped)."""
+    """Read back the stamp :func:`hard` put on a table: its content hash, time, versions, audit steps and assumptions.
+
+    Parameters
+    ----------
+    table : any
+        Usually a :class:`Table`. Any other object is accepted and simply
+        has no stamp.
+
+    Returns
+    -------
+    dict
+        A copy of the stamp, with the keys listed under :func:`hard`
+        (``sha256``, ``at``, ``scelo``, ``python``, ``pandas``, ``rows``,
+        ``columns``, ``trail``, and ``assumptions`` when given). An empty
+        dict when the table was never stamped.
+
+    Examples
+    --------
+    >>> sc.provenance(sc.hard(pd.DataFrame({"x": [1]})))["rows"]
+    1
+    """
     return dict(getattr(table, "provenance", {}) or {})
 
 
 def verify(table: Table) -> bool:
-    """True when a stamped table's content still hashes to its provenance sha256 (it has not been edited since)."""
+    """Check that a stamped table still holds exactly the numbers it held when it was stamped.
+
+    The table's content is hashed again and compared with the SHA-256
+    content hash in its stamp. Any change to a value, a column name or
+    the number of rows makes the check fail.
+
+    Parameters
+    ----------
+    table : Table
+        A table stamped by :func:`hard`.
+
+    Returns
+    -------
+    bool
+        True when the content matches the stamp; False when it has
+        changed, or when the table was never stamped.
+
+    Examples
+    --------
+    >>> t = sc.hard(pd.DataFrame({"x": [1, 2, 3]}))
+    >>> t.loc[0, "x"] = 9
+    >>> sc.verify(t)
+    False
+    """
     p = provenance(table)
     return bool(p) and content_hash(pd.DataFrame(table)) == p.get("sha256")
 
 
 def export(table: Union[pd.DataFrame, Table], path: Union[str, os.PathLike], **kwargs: Any) -> Path:
-    """Write a table by extension (.csv .xlsx .parquet .json .md .html …); notes and provenance go with .md / .html."""
+    """Write one table to a file, in the format its extension names (the same as ``scelo.save``).
+
+    Parameters
+    ----------
+    table : DataFrame or Table
+        The table to write.
+    path : str or path-like
+        Where to write it. The extension decides the format:
+
+        * ``.csv``, ``.txt``: comma-separated text; ``.tsv``:
+          tab-separated text.
+        * ``.xlsx``, ``.xlsm``: Excel (needs ``openpyxl``).
+        * ``.parquet``, ``.feather``: columnar files (need ``pyarrow``).
+        * ``.json``: an array of row objects; ``.jsonl``: one row object
+          per line.
+        * ``.md``: a Markdown table; ``.html``, ``.htm``: an HTML table.
+          For a :class:`Table` these two also carry the title, basis,
+          notes and provenance line. The data formats above hold the
+          values only.
+    **kwargs
+        Passed to the pandas writer for the format.
+
+    Returns
+    -------
+    pathlib.Path
+        The path written.
+
+    Examples
+    --------
+    >>> sc.export(sc.hard(sc.sample("claims")), "out/claims.csv").name
+    'claims.csv'
+    """
     return save(table, path, **kwargs)
 
 
@@ -83,10 +204,45 @@ def _md_table(t: Union[pd.DataFrame, Table]) -> str:
 
 def report(*tables: Union[pd.DataFrame, Table, str], title: str = "Board pack", to: Optional[Union[str, os.PathLike]] = None,
            summary: Optional[str] = None, author: Optional[str] = None, stamp: bool = True) -> str:
-    """Assemble a board-pack from tables (and free-text sections given as strings); returns Markdown, or HTML when ``to`` ends in .html.
+    """Assemble a report (a "board pack") from tables and text sections, as Markdown, and optionally write it to a Markdown or HTML file.
 
-    Every table section prints the title, basis, the table, its notes and
-    its provenance line; unstamped tables are stamped first when ``stamp``.
+    The report has a title, a "generated" line (time, scelo version,
+    author), an optional executive summary, then each item in the order
+    given: a table prints its title, basis, the figures, its notes and its
+    provenance line; a string is inserted as it is (write Markdown,
+    for example ``"## Reserves\\n\\nComment…"``). It ends with the audit
+    trail (the last 40 steps) and a footer.
+
+    Parameters
+    ----------
+    *tables : Table, DataFrame or str
+        The sections, in order. A plain DataFrame is titled ``Table 1``,
+        ``Table 2`` …. A string is a free-text Markdown section.
+    title : str, default "Board pack"
+        The report's heading.
+    to : str or path-like, optional
+        A file to write the report to. A name ending in ``.html`` or
+        ``.htm`` is written as a self-contained HTML page; any other name
+        (``.md``) is written as Markdown. Default: write nothing.
+    summary : str, optional
+        Text for an "Executive summary" section placed before the tables.
+    author : str, optional
+        A name added to the "generated" line.
+    stamp : bool, default True
+        True stamps every table that has no provenance yet with
+        :func:`hard`, so each one prints with its content hash. False
+        prints unstamped tables without that line.
+
+    Returns
+    -------
+    str
+        The report as Markdown text (also when an HTML file was written).
+
+    Examples
+    --------
+    >>> md = sc.report(sc.hard(pd.DataFrame({"x": [1, 2, 3]}), "three rows"), "## Note\\n\\ntext", title="Pack", summary="ok")
+    >>> md.splitlines()[0]
+    '# Pack'
     """
     now = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
     parts: List[str] = [f"# {title}", "", f"*Generated {now} · scelo {__version__}" + (f" · {author}" if author else "") + "*", ""]
@@ -112,6 +268,7 @@ def report(*tables: Union[pd.DataFrame, Table, str], title: str = "Board pack", 
     md = "\n".join(parts)
     if to is not None:
         p = Path(to)
+        p.parent.mkdir(parents=True, exist_ok=True)
         if p.suffix.lower() in (".html", ".htm"):
             body = _md_to_html(md)
             tmp = p.with_name(p.name + ".partial")
@@ -183,7 +340,35 @@ def _snap_dir() -> Path:
 
 
 def snapshot(df: pd.DataFrame, name: str) -> Path:
-    """Keep a named copy of a frame under ~/.scelo/snapshots (parquet when available, else CSV) so a step can be undone later."""
+    """Save a named copy of a frame on disk so that you can come back to it later (an undo point before a risky step).
+
+    Snapshots live in ``~/.scelo/snapshots``, or in ``$SCELO_HOME/snapshots``
+    when the ``SCELO_HOME`` environment variable is set. Saving under a
+    name that exists replaces that snapshot.
+
+    Parameters
+    ----------
+    df : DataFrame
+        The frame to keep.
+    name : str
+        The snapshot's name (used as the file name; :func:`restore` takes
+        the same name).
+
+    Returns
+    -------
+    pathlib.Path
+        The data file written: ``<name>.parquet`` when Parquet can be
+        written (``pyarrow`` installed), otherwise ``<name>.csv``. A small
+        ``<name>.json`` beside it records the name, time, rows, columns
+        and SHA-256 content hash.
+
+    Examples
+    --------
+    >>> sc.snapshot(sc.sample("claims"), "claims-raw").stem
+    'claims-raw'
+    >>> sc.restore("claims-raw").shape
+    (79, 10)
+    """
     d = _snap_dir()
     try:
         p = d / f"{name}.parquet"
@@ -197,7 +382,30 @@ def snapshot(df: pd.DataFrame, name: str) -> Path:
 
 
 def restore(name: str) -> pd.DataFrame:
-    """Load a snapshot by name."""
+    """Load back a frame saved with :func:`snapshot`.
+
+    Parameters
+    ----------
+    name : str
+        The name the snapshot was saved under (see :func:`snapshots` for
+        the list).
+
+    Returns
+    -------
+    DataFrame
+        The saved frame.
+
+    Raises
+    ------
+    FileNotFoundError
+        There is no snapshot of that name.
+
+    Examples
+    --------
+    >>> _ = sc.snapshot(sc.sample("claims"), "claims-raw")
+    >>> sc.restore("claims-raw").shape
+    (79, 10)
+    """
     d = _snap_dir()
     p = d / f"{name}.parquet"
     if p.exists():
@@ -209,6 +417,20 @@ def restore(name: str) -> pd.DataFrame:
 
 
 def snapshots() -> pd.DataFrame:
-    """The snapshots on disk: name, time, rows, cols, hash."""
+    """List the snapshots saved on this machine with :func:`snapshot`.
+
+    Returns
+    -------
+    DataFrame
+        One row per snapshot with ``name``, ``at`` (when it was saved, UTC),
+        ``rows``, ``cols`` and ``sha256`` (the SHA-256 content hash of the
+        saved frame). Empty when there are none.
+
+    Examples
+    --------
+    >>> _ = sc.snapshot(sc.sample("claims"), "claims-raw")
+    >>> "claims-raw" in sc.snapshots()["name"].tolist()
+    True
+    """
     rows = [json.loads(p.read_text()) for p in sorted(_snap_dir().glob("*.json"))]
     return pd.DataFrame(rows, columns=["name", "at", "rows", "cols", "sha256"])

@@ -7,20 +7,40 @@
 sc_chain_ladder(tri, average = "volume", n_periods = NULL, tail_factor = 1)
 }
 \arguments{
-\item{tri}{A triangle (see \code{\link[=sc_triangle]{sc_triangle()}}), numeric matrix or long claims file.}
+\item{tri}{The triangle (see \code{\link[=sc_triangle]{sc_triangle()}} and \code{\link[=sc_from_wide]{sc_from_wide()}}),
+cumulative or incremental, or a numeric matrix with origins in rows and
+development lags in columns. A long claims file is also accepted: it is
+turned into a triangle first with \code{sc_triangle(tri)} and its inferred
+columns.}
 
-\item{average}{\code{"volume"} (weighted), \code{"simple"} or \code{"regression"} link ratios.}
+\item{average}{How each link ratio (the factor from one development lag to
+the next) is averaged over the origins: \code{"volume"} (the default), the
+volume-weighted classical chain-ladder factor f_k = Σ C(o,k+1) / Σ C(o,k);
+\code{"simple"}, the plain mean of the individual ratios C(o,k+1) / C(o,k);
+or \code{"regression"}, least squares through the origin,
+Σ C(o,k)·C(o,k+1) / Σ C(o,k)². Any other value is refused.}
 
-\item{n_periods}{Use only the latest \code{n_periods} origins per factor.}
+\item{n_periods}{Use only the latest \code{n_periods} origins that have both
+cells for each link ratio. Left \code{NULL}, all origins are used.}
 
-\item{tail_factor}{Tail factor beyond the last observed lag.}
+\item{tail_factor}{Factor for development beyond the last lag of the
+triangle (1 = the oldest origin is fully developed). \code{\link[=sc_tail]{sc_tail()}}
+estimates one from the pattern of the link ratios.}
 }
 \value{
-A \link{scelo_reserving} result (method \code{"chain-ladder"}).
+A \link{scelo_reserving} result (method \code{"chain-ladder"}). Its \code{table}
+has one row per origin and a \code{total} row, with \code{origin}, \code{latest},
+\code{cdf}, \code{pct_developed}, \code{ultimate} and \code{ibnr}; \code{factors} holds the link
+ratios, \code{cdf} the factors to ultimate, and \code{detail} Mack's \code{sigma2} and
+the column volumes \code{S}.
 }
 \description{
-Volume-weighted link ratios, CDF to ultimate, IBNR = ultimate − latest.
-A long claims file is turned into a triangle first.
+Projects a triangle to ultimate with the chain-ladder method and gives the
+reserve per origin. The link ratio of each development step is averaged
+over the origins, the ratios are multiplied into a cumulative development
+factor (CDF) per lag, and each origin's ultimate is its latest cumulative
+amount times the CDF at its latest lag. The reserve, shown as IBNR
+(incurred but not reported), is ultimate − latest.
 }
 \examples{
 sc_chain_ladder(sc_sample("claims"))

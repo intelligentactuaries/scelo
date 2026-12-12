@@ -10,18 +10,28 @@ sc_driver_contributions(r, up_to = NULL)
 sc_dominant_driver(r)
 }
 \arguments{
-\item{r}{A \code{scelo_wmtr} result.}
+\item{r}{A \code{scelo_wmtr} result from \code{\link[=sc_wmtr]{sc_wmtr()}} or \code{\link[=sc_run_wmtr]{sc_run_wmtr()}}.}
 
-\item{up_to}{Year to decompose to (the horizon by default).}
+\item{up_to}{The year to measure the change up to. \code{NULL}: the horizon.}
 }
 \value{
-A list \code{M}, \code{T}, \code{R}, \code{net} (\code{sc_driver_contributions}) or one of
-\code{"M"}, \code{"T"}, \code{"R"} (\code{sc_dominant_driver}).
+\code{sc_driver_contributions()}: a list with \code{M}, \code{T} and \code{R} (each
+capital's contribution to the mean change in ln W) and \code{net} (the mean
+change in ln W itself, which the three add up to).
+\code{sc_dominant_driver()}: \code{"M"}, \code{"T"} or \code{"R"}, the capital whose
+contribution is largest in absolute size, whether it pushed wealth up
+or down.
 }
 \description{
-Exact decomposition ln W_T - ln W_0 = aM * dln M + aT * dln T + aR * dln R,
-averaged over paths; \code{sc_dominant_driver()} names the largest in
-absolute value.
+Splits the change in wealth over a forecast into the parts due to
+material capital (M), time (T) and relational capital (R);
+\code{sc_dominant_driver()} names the capital that moved wealth the most.
+}
+\details{
+Because W = M^aM * T^aT * R^aR, the change in its logarithm splits
+exactly: ln W_T - ln W_0 = aM * dln M + aT * dln T + aR * dln R. Each
+term is worked out per path and averaged over the paths. A negative
+figure means that capital pulled wealth down.
 }
 \examples{
 r <- sc_run_wmtr(sc_wmtr_params(nPaths = 20, horizon = 10))

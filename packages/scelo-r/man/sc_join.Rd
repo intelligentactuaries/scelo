@@ -2,29 +2,46 @@
 % Please edit documentation in R/combine.R
 \name{sc_join}
 \alias{sc_join}
-\title{Join a second frame onto a base frame}
+\title{Join datasets onto a base dataset}
 \usage{
-sc_join(base, other, key = NULL, right_key = NULL, how = "left")
+sc_join(base, ..., key = NULL, right_key = NULL, how = "left")
 }
 \arguments{
-\item{base, other}{Two data frames.}
+\item{base}{The data frame whose rows are kept, or all the data frames
+as one list (the first is the base).}
 
-\item{key}{Key column in \code{base} (inferred from the shared columns when \code{NULL}).}
+\item{...}{The data frames to join on, in order. Any number.}
 
-\item{right_key}{Key column in \code{other} (the column with the same name, case-insensitively, when \code{NULL}).}
+\item{key}{The key column in \code{base}. \code{NULL} (the default) chooses the
+best shared column: nearly unique, values overlapping, a name that
+looks like an identifier preferred. Give a vector to use a different
+key for each added dataset.}
 
-\item{how}{\code{"left"} (default) keeps every base row; anything else is an inner join.}
+\item{right_key}{The key column in the added dataset when it is named
+differently. \code{NULL} uses the column with the same name as \code{key},
+whatever its case.}
+
+\item{how}{\code{"left"} (the default) keeps every base row and leaves the new
+columns \code{NA} where nothing matched. \code{"inner"} keeps only the base rows
+that found a match in every added dataset. (\code{"join"} and \code{"join-left"}
+mean \code{"left"}; \code{"join-inner"} means \code{"inner"}.)}
 }
 \value{
-A \code{scelo_table}.
+A \code{scelo_table}: the base rows with the added columns. The notes
+say, for each dataset, how many rows matched, how many did not, how
+many duplicate keys were ignored and which columns were renamed.
 }
 \description{
-Joins \code{other} onto \code{base} on \code{key} (inferred when omitted): the key is
-matched as text, the first right match wins (a join never multiplies
-rows), clashing column names are renamed \verb{_2}, \verb{_3} ...
+Adds the columns of one or more datasets to a base dataset by matching
+rows on a key column. The join never multiplies rows: keys are compared
+as text, and when an added dataset holds a key more than once its first
+row wins. A column whose name is already in use is renamed with \verb{_2},
+\verb{_3} and so on. With several datasets each is joined in turn onto the
+result so far.
 }
 \examples{
 a <- data.frame(policy_id = c("P1", "P2", "P3"), premium = 1:3)
 b <- data.frame(Policy_ID = c("P1", "P2", "P2", "P4"), claims = 0:3, premium = 9)
 sc_join(a, b)
+sc_join(a, b, data.frame(policy_id = c("P1", "P3"), paid = 5:6), key = "policy_id")
 }

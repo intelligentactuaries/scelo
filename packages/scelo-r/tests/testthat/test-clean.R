@@ -105,9 +105,9 @@ test_that("clean: safe then all, against the Python golden", {
   expect_true(all(startsWith(utils::head(sc_notes(c2), -1), "pass ")))
   expect_equal(sc_notes(c2)[12:15], c(
     "pass 2 · outliers capped: age (1 values)",
-    "pass 2 · imputed: email, premium_zar, age, active (23 cells, was_missing_* indicators added)",
+    "pass 2 · imputed: email, premium_zar, age (15 cells, was_missing_* indicators added)",
     "pass 3 · outliers capped: age (1 values)",
-    "53×11 → 50×12 · clean: a further pass finds nothing more to do."
+    "53×11 → 50×11 · clean: a further pass finds nothing more to do."
   ))
   expect_equal(sum(c2$was_missing_email), 6L)
   expect_false(any(is.na(c2$age)))

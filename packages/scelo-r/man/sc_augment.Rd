@@ -15,26 +15,36 @@ sc_augment(
 )
 }
 \arguments{
-\item{df}{A data frame (at most 100,000 rows).}
+\item{df}{Your rows, at most 100,000. Columns for age, sex and
+comorbidity are used when present.}
 
-\item{scenario}{Scenario text.}
+\item{scenario}{The event to simulate, in plain words.}
 
-\item{sample_size}{Reference cohort size.}
+\item{sample_size}{How many people to simulate as the reference group.}
 
-\item{seed}{Seed.}
+\item{seed}{The random seed; send back the one reported to reproduce the
+run.}
 
-\item{drugs}{Optional drug names.}
+\item{drugs}{Drug names to pass to the simulation.}
 
-\item{fresh}{Bypass the cache.}
+\item{fresh}{\code{TRUE} ignores cached answers and asks the models again.}
 
-\item{timeout}{Seconds to allow for the stream.}
+\item{timeout}{Seconds to wait.}
 }
 \value{
-A \code{scelo_table} of the augmented rows with attributes \code{seed}, \code{failed}.
+A \code{scelo_table} of your rows with \verb{sim_*} columns added.
+\code{sim_bucket_match} says how closely each row was matched (the exact
+bucket, or a coarser one when the exact bucket was empty). Attributes
+\code{seed} and \code{failed}.
 }
 \description{
-Attach simulated outcome columns (\verb{sim_*}) to your own rows by age / sex /
-comorbidity bucket from a reference cohort.
+Adds simulated outcome columns to your own rows, matching each row to
+simulated people of the same age, sex and health. A reference group of
+people is simulated under the scenario (as \code{\link[=sc_society]{sc_society()}} does). Each of
+your rows then receives the typical outcomes of the simulated people in
+its bucket: ten-year age band, sex and comorbidity (existing illness). A
+row that states none of these gets the whole group's figures. Needs a
+running swarm (see \code{\link[=sc_connect]{sc_connect()}}).
 }
 \examples{
 \dontrun{

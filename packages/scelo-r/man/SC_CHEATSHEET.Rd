@@ -13,10 +13,12 @@ SC_CHEATSHEET
 sc_cheatsheet()
 }
 \value{
-\code{sc_cheatsheet()} returns the text invisibly.
+\code{sc_cheatsheet()} prints the text and returns it invisibly.
 }
 \description{
-The one-screen cheat-sheet
+\code{sc_cheatsheet()} prints the one-screen map of the library: the main
+functions of each stage (soft data, tools, hard data, charts) with a
+typical call. \code{SC_CHEATSHEET} is the same text as a string.
 }
 \examples{
 sc_cheatsheet()

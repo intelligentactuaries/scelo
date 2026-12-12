@@ -12,20 +12,34 @@ sc_apply_intervention(
 )
 }
 \arguments{
-\item{params}{A \code{scelo_wmtr_params}.}
+\item{params}{A \code{scelo_wmtr_params} to start from (or a plain list of the
+same fields). It is not changed; a copy is returned.}
 
-\item{param}{One of \link{SC_INTERVENTION_PARAMS}.}
+\item{param}{The parameter to shift, one of \link{SC_INTERVENTION_PARAMS}:
+\code{alphaM}, \code{alphaT}, \code{alphaR} (weights of the three capitals), \code{wF},
+\code{wRel}, \code{wS} (weights of family, religion and space inside R),
+\code{pProduction}, \code{pFamily}, \code{pReligion}, \code{pSpatial}, \code{pLeisure} (shares
+of time), \code{initFamily}, \code{initReligion} (starting levels) or \code{shock}
+(the shock environment).}
 
-\item{direction}{\code{"increase"} or \code{"decrease"}.}
+\item{direction}{\code{"increase"} raises the parameter (or moves \code{shock}
+towards severe); any other value, written \code{"decrease"}, lowers it (or
+moves \code{shock} towards mild).}
 
-\item{magnitude}{\code{"small"} or \code{"large"}.}
+\item{magnitude}{\code{"small"} is a step of 0.07; any other value, written
+\code{"large"}, a step of 0.20. Not used for \code{shock}.}
 }
 \value{
-The modified \code{scelo_wmtr_params}.
+A copy of \code{params} with the one parameter changed.
 }
 \description{
-Shift one parameter by 0.07 (\code{small}) or 0.20 (\code{large}) within \verb{[0, 1]},
-or step the shock environment one level up or down.
+Changes one forecast parameter by a fixed step, the way a council
+intervention does, and returns the new parameters for a what-if run.
+}
+\details{
+A numeric parameter moves up or down by 0.07 (small) or 0.20 (large) and
+is kept between 0 and 1. The shock environment moves one level along
+mild, moderate, severe.
 }
 \examples{
 sc_apply_intervention(sc_wmtr_params(), "pFamily", "increase", "large")$pFamily

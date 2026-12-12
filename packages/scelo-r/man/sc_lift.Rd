@@ -7,22 +7,35 @@
 sc_lift(actual, predicted, bins = 10L, exposure = NULL)
 }
 \arguments{
-\item{actual}{Observed values.}
+\item{actual}{What was observed on each row (claims, amount, 0 / 1
+outcome).}
 
-\item{predicted}{Model predictions.}
+\item{predicted}{The model's prediction for the same rows, in the same
+order.}
 
-\item{bins}{Number of bands.}
+\item{bins}{Number of bands: 10 gives deciles.}
 
-\item{exposure}{Weights (1 per row when \code{NULL}).}
+\item{exposure}{The exposure or weight of each row. \code{NULL}: every row
+weighs 1.}
 }
 \value{
-A \code{scelo_table} of \code{band}, \code{exposure}, \code{actual}, \code{predicted},
-\code{lift}, \code{a/e}.
+A \code{scelo_table} with one row per band, band 1 holding the lowest
+predictions: \code{band}, \code{exposure} (total in the band), \code{actual} and
+\code{predicted} (exposure-weighted means), \code{lift} (the band's mean actual
+divided by the overall mean actual) and \code{a/e} (actual / predicted). The
+basis gives the Gini coefficient (see \code{\link[=sc_gini]{sc_gini()}}).
 }
 \description{
-Sort by prediction into \code{bins} equal-exposure bands and compare the mean
-actual with the mean predicted per band; the Gini coefficient is in the
-basis.
+Checks a model's predictions against what happened: sorts the rows by
+prediction into bands and compares the mean actual with the mean
+predicted in each.
+}
+\details{
+The rows are ordered from the lowest prediction to the highest and cut
+into \code{bins} bands of equal exposure. A model that tells risks apart shows
+the mean actual rising from the first band to the last (lift); a model
+that is calibrated shows actual close to predicted in every band (a/e,
+actual over expected, near 1).
 }
 \examples{
 claims <- sc_sample("claims")

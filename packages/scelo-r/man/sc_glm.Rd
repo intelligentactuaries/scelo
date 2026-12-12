@@ -16,37 +16,77 @@ sc_glm(
 )
 }
 \arguments{
-\item{df}{A data frame.}
+\item{df}{A data frame with one row per policy, per claim, or per cell of
+grouped data.}
 
-\item{formula}{\code{y ~ a + C(b) + c} (string or formula): \code{C()} marks a
-categorical whose base level is its most frequent level.}
+\item{formula}{\code{"response ~ term + term + ..."} (a string or a formula).
+Write \code{C(name)} for a categorical factor; character, factor and logical
+columns are treated as categorical anyway; numeric columns enter
+linearly. No interactions or transformations: build those columns
+first.}
 
-\item{family}{poisson / gamma / gaussian / binomial / tweedie / inverse_gaussian.}
+\item{family}{The distribution of the response, any case: \code{"poisson"}
+(counts, such as the number of claims; log link); \code{"gamma"} (positive
+amounts, such as claim severity; log link); \code{"gaussian"} (an ordinary
+linear regression; identity link); \code{"binomial"} (a 0 / 1 outcome or a
+proportion, such as lapse; logit link); \code{"tweedie"} (amounts with many
+exact zeros, such as pure premium; log link; set \code{power}; needs the
+statmod package); \code{"inverse_gaussian"} (positive amounts with a heavier
+tail than gamma; log link).}
 
-\item{offset}{Exposure column (enters as log(offset)).}
+\item{offset}{Column holding the exposure of each row (policy years, sum
+insured). It enters as log(offset) with its coefficient fixed at 1, so
+a count model becomes a model of the claim rate per unit of exposure.}
 
-\item{weights}{Prior-weight column.}
+\item{weights}{Column of prior weights, for example the number of claims
+behind an average severity.}
 
-\item{link}{Link override: log / identity / logit.}
+\item{link}{The link function, to override the family's own: \code{"log"}
+(effects multiply), \code{"identity"} (effects add) or \code{"logit"} (effects
+multiply the odds). The tweedie family takes \code{"log"} or \code{"identity"}.}
 
-\item{power}{Tweedie variance power (needs the statmod package).}
+\item{power}{Variance power of the tweedie family: the variance is the
+mean to this power. Between 1 and 2 is the compound Poisson-gamma used
+for pure premium. Not used by the other families.}
 
-\item{base}{Reference level of each categorical: \code{"frequent"} (most common,
-the default), \code{"first"} (alphabetical, as \code{\link[stats:glm]{stats::glm()}}) or a named list.}
+\item{base}{The base level of each categorical, the one with relativity
+1: \code{"frequent"} (its most frequent level, the default), \code{"first"} (its
+alphabetically first level, as \code{\link[stats:glm]{stats::glm()}} chooses) or a named list
+\code{list(factor = level)} (factors it does not name take their most
+frequent level).}
 }
 \value{
-A \code{scelo_glm}: \code{family}, \code{link}, \code{formula}, \code{coef} (a
-\code{scelo_table} of term / estimate / std_err / z / p_value / exp),
-\code{params}, \code{cov}, \code{deviance}, \code{null_deviance}, \code{aic}, \code{n}, \code{df_resid},
-\code{dispersion}, \code{fitted}, \code{engine}, \code{terms}, \code{levels}.
+A \code{scelo_glm}, a list with: \code{family}, \code{link}, \code{formula}; \code{coef},
+a \code{scelo_table} with one row per coefficient (\code{term}, \code{estimate},
+\code{std_err} the standard error, \code{z} = estimate / standard error,
+\code{p_value} two-sided, and with a log link \code{exp}, the multiplicative
+effect) whose notes give the number of rows, the deviance, the
+dispersion and the Akaike information criterion (AIC); \code{params} (the
+coefficients) and \code{cov} (their covariance matrix); \code{deviance} and
+\code{null_deviance} (of the model and of the intercept-only model); \code{aic}
+(\code{NA} for tweedie and inverse_gaussian); \code{n} (rows used); \code{df_resid}
+(rows minus coefficients); \code{dispersion} (fixed at 1 for poisson and
+binomial); \code{fitted} (the fitted mean of each row used); \code{engine};
+\code{offset_col}, \code{weights_col}; \code{terms}; \code{power}; \code{levels} and
+\code{base_levels} (per factor, the levels with a coefficient and the base
+level); \code{base}; \code{iterations}.
 }
 \description{
+Fits a generalised linear model (GLM), the standard pricing model:
 \code{sc_glm(df, "claims ~ C(region) + age", "poisson", offset = "exposure")}.
-Families: poisson, gamma, gaussian, binomial, tweedie (\code{power}),
-inverse_gaussian; default links log / log / identity / logit / log / log.
-\code{offset} is a column entering as log(offset) (exposure); \code{weights} prior
-weights. Rows with a missing response or term, a non-positive offset (or,
-for gamma / inverse_gaussian, a non-positive response) are dropped.
+}
+\details{
+A GLM explains a response (claim counts, claim amounts, a yes / no
+outcome) by rating factors. With the default log link the effects
+multiply, so each coefficient turns into a relativity
+(\code{\link[=sc_relativities]{sc_relativities()}}). The result prints as a summary line and a
+coefficient table. The fit is \code{\link[stats:glm.fit]{stats::glm.fit()}} on the design matrix
+from \code{\link[=sc_design_matrix]{sc_design_matrix()}}.
+
+Rows are left out of the fit when the response or any term is missing,
+when the offset is missing or not positive, when the weight is missing,
+and, for the gamma and inverse_gaussian families, when the response is
+not positive.
 }
 \examples{
 claims <- sc_sample("claims")

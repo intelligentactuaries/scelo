@@ -10,20 +10,34 @@ sc_relativities(model)
 sc_rate_table(model, base = NULL)
 }
 \arguments{
-\item{model}{A \code{scelo_glm} with a log link.}
+\item{model}{A \code{scelo_glm} from \code{\link[=sc_glm]{sc_glm()}} fitted with a log link (the
+default for every family but gaussian and binomial); any other link is
+an error.}
 
-\item{base}{Unused; kept for parity with the Python API.}
+\item{base}{Not used; kept for parity with the Python API.}
 }
 \value{
-\code{sc_relativities()}: a \code{scelo_table} of \code{factor}, \code{level},
-\code{relativity}, \code{estimate}. \code{sc_rate_table()}: a data frame with one row
-per level and one column per factor.
+\code{sc_relativities()}: a \code{scelo_table} with one row per level of
+each categorical (the base level first, marked \code{(base)}) and one row
+per numeric term (\code{level} is \verb{per unit}): \code{factor}, \code{level},
+\code{relativity} (exp(estimate)) and \code{estimate} (the coefficient). The
+basis and the \code{base_rate} attribute give the base rate.
+\code{sc_rate_table()}: a data frame with one row per level and one column
+per factor, holding the relativity (\code{NA} where the level does not
+belong to the factor).
 }
 \description{
-exp(beta) per categorical level (base = 1) and per unit of each numeric
-term; the base rate exp(intercept) is in the basis and the \code{base_rate}
-attribute. \code{sc_rate_table()} is the wide view: one column per factor,
-relativity per level.
+Turns a fitted model's coefficients into rating relativities: the factor
+by which each level multiplies the base rate.
+}
+\details{
+For a generalised linear model (GLM) with a log link the rate is base
+rate times one relativity per factor. The base rate is exp(intercept);
+the relativity of a categorical level is exp(its coefficient), with the
+base level at 1; the relativity of a numeric term is exp(its coefficient)
+per unit, so \code{age} at 1.02 means 2\\% more for each year of age.
+\code{sc_rate_table()} lays the same relativities out as a rating table, one
+row per level and one column per factor, for reading across factors.
 }
 \examples{
 m <- sc_glm(sc_sample("claims"), "paid ~ C(line) + age", "gamma")

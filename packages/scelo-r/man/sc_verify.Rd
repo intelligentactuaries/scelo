@@ -7,14 +7,17 @@
 sc_verify(table)
 }
 \arguments{
-\item{table}{A \code{scelo_table}.}
+\item{table}{A \code{scelo_table} stamped by \code{\link[=sc_hard]{sc_hard()}}.}
 }
 \value{
-\code{TRUE} or \code{FALSE}.
+\code{TRUE} when the content matches the stamp; \code{FALSE} when it has
+changed, or when the table was never stamped.
 }
 \description{
-\code{TRUE} when a stamped table's content still hashes to its provenance hash
-(it has not been edited since).
+Checks that a stamped table still holds exactly the numbers it held when
+it was stamped. The table's content is hashed again and compared with the
+content hash in its stamp. Any change to a value, a column name or the
+number of rows makes the check fail.
 }
 \examples{
 t <- sc_hard(data.frame(x = 1:3))

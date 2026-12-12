@@ -7,26 +7,47 @@
 sc_load(path, rows = NULL, sep = NULL, coerce = TRUE, seed = NULL, ...)
 }
 \arguments{
-\item{path}{A file.}
+\item{path}{The file to read. The extension decides the reader:
+\itemize{
+\item \code{.csv}: comma-separated text.
+\item \code{.tsv}: tab-separated text.
+\item \code{.rds}: an R object saved with \code{\link[=saveRDS]{saveRDS()}} or \code{\link[=sc_save]{sc_save()}}.
+\item \code{.txt} or any other extension: delimited text whose delimiter
+(comma, tab or semicolon) is worked out by \code{\link[=sc_sniff]{sc_sniff()}}.
+}}
 
-\item{rows}{Keep a uniform reservoir sample of this many rows (the IDE
-caps imports at 250 000).}
+\item{rows}{Keep at most this many rows: a larger file is cut to a
+uniform random sample of \code{rows} rows in file order (see
+\code{\link[=sc_reservoir]{sc_reservoir()}}). Scelo IDE uses 250 000. \code{NULL} (the default) keeps
+every row.}
 
-\item{sep}{Delimiter override.}
+\item{sep}{For text files, the delimiter to use instead of the one
+implied by the extension, for example \code{"|"}. Not used for \code{.rds}.}
 
-\item{coerce}{Apply \code{\link[=sc_coerce]{sc_coerce()}} (default \code{TRUE}).}
+\item{coerce}{\code{TRUE} (the default) types the text columns with
+\code{\link[=sc_coerce]{sc_coerce()}}. \code{FALSE} returns the columns as read (text files: every
+cell as text, missing cells as empty strings).}
 
-\item{seed}{Seed for the reservoir sample.}
+\item{seed}{Seed for the row sample when \code{rows} cuts the file, so the
+same rows are kept on every run.}
 
-\item{...}{Passed to \code{\link[utils:read.table]{utils::read.table()}}.}
+\item{...}{Passed to \code{\link[utils:read.table]{utils::read.table()}} for text files, for example
+\code{skip = 2}.}
 }
 \value{
-A data frame with attributes \code{name} and \code{source}.
+A data frame with attributes \code{name} (the file name) and \code{source}
+(its full path); a sampled frame also carries \code{sampled}, \code{sample_kind}
+and \code{source_total_rows}.
 }
 \description{
-Formats by extension: \code{.csv} \code{.tsv} \code{.txt} (delimiter sniffed) \code{.rds}.
-Text is read as character and then typed cell by cell with
-\code{\link[=sc_coerce_cell]{sc_coerce_cell()}}; headers are trimmed and de-duplicated (\verb{_2}, \verb{_3}).
+Reads a data file and types its columns the way Scelo IDE does at import.
+Text files are read with every cell as text and then typed by
+\code{\link[=sc_coerce]{sc_coerce()}} (missing markers to \code{NA}, number text to numbers,
+identifiers such as \code{"007"} kept as text); their column names are
+trimmed, an empty name becomes \code{column} and a repeated name gets \verb{_2},
+\verb{_3}, and so on. Nothing else is changed on the way in: currency strings,
+percentages and dates stay as they are in the file until you call
+\code{\link[=sc_clean]{sc_clean()}}. The read is recorded in the audit trail (\code{\link[=sc_audit]{sc_audit()}}).
 }
 \examples{
 df <- sc_load(system.file("extdata", "claims.csv", package = "scelo"))

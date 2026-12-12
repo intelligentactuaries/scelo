@@ -3,26 +3,34 @@
 \name{sc_append}
 \alias{sc_append}
 \alias{sc_stack}
-\title{Append one frame below another}
+\title{Append datasets below a base dataset}
 \usage{
-sc_append(base, other, dedupe = TRUE)
+sc_append(base, ..., dedupe = TRUE)
 
-sc_stack(base, other, dedupe = TRUE)
+sc_stack(base, ..., dedupe = TRUE)
 }
 \arguments{
-\item{base, other}{Two data frames.}
+\item{base}{The first data frame, or all of them as one list.}
 
-\item{dedupe}{Drop exact duplicate rows after appending.}
+\item{...}{The data frames to add below it, in order. Any number.}
+
+\item{dedupe}{\code{TRUE} (the default) drops rows that are exact duplicates
+of an earlier row, in every column. \code{FALSE} keeps every row.}
 }
 \value{
-A \code{scelo_table}.
+A \code{scelo_table} of all the rows. The notes say, for each added
+dataset, how many rows and new columns it brought and how many
+duplicates were dropped.
 }
 \description{
-Columns are matched case-insensitively and the union is kept (base order
-first); exact duplicates are dropped when \code{dedupe}. \code{sc_stack()} is an
-alias.
+Stacks one or more datasets below a base dataset, lining the columns up
+by name. Column names are matched whatever their case or surrounding
+spaces. Every column of every dataset is kept: the base's columns first,
+in its order, then any new ones, \code{NA} where a dataset did not have them.
+\code{sc_stack()} is another name for this function.
 }
 \examples{
 a <- data.frame(policy_id = c("P1", "P2", "P3"), premium = 1:3)
 sc_append(a, data.frame(policy_id = c("P1", "P2", "P3"), premium = c(1, 2, 5)))
+sc_append(list(a, a, a), dedupe = FALSE)
 }

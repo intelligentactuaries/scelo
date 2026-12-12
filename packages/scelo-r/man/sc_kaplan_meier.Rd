@@ -7,20 +7,44 @@
 sc_kaplan_meier(df, duration = NULL, event = NULL, by = NULL)
 }
 \arguments{
-\item{df}{A data frame with a duration and an event column.}
+\item{df}{One row per life or policy.}
 
-\item{duration, event}{Column names, inferred when \code{NULL}. Event values
-1 / TRUE / yes / y / dead / died / event / claim / lapsed count as
-events; anything else is censored.}
+\item{duration}{Name of the column of time observed, in any one unit
+(years, months, days). Left \code{NULL}, it is found by name: \code{duration},
+\code{time}, \code{t}, \code{survival_time}, \code{policy_duration}, \code{tenure}.}
 
-\item{by}{A grouping column.}
+\item{event}{Name of the column saying whether the event happened. The
+values \code{1}, \code{TRUE}, \code{yes}, \code{y}, \code{dead}, \code{died}, \code{event}, \code{claim} and
+\code{lapsed} (capitals ignored) count as the event; anything else counts as
+censored. Left \code{NULL}, the column is found by name: \code{event}, \code{status},
+\code{died}, \code{death}, \code{claimed}, \code{lapsed}.}
+
+\item{by}{Name of a column to split by: one curve per value.}
 }
 \value{
-A \code{scelo_table}.
+A \code{scelo_table}: one row per time at which an event happened (per
+value of \code{by} when given, in a first column of that name), with the
+columns
+\itemize{
+\item \code{time}: the event time;
+\item \code{at_risk}: the number still under observation just before it;
+\item \code{events}: the number of events at that time;
+\item \code{censored}: the number censored at exactly that time;
+\item \code{S}: the estimated probability of surviving beyond that time;
+\item \code{se}: the standard error of S (Greenwood's formula);
+\item \code{lower95}, \code{upper95}: 95 \% confidence bounds for S, worked on the
+log(-log S) scale so that they stay between 0 and 1.
+}
 }
 \description{
-Time, number at risk, events, censored, S(t), Greenwood standard error
-and 95 percent log(-log S) bounds, optionally per group.
+Estimates a survival curve from observed durations, some of them cut short
+(the Kaplan-Meier estimator). Each row is one life or policy: how long it
+was observed, and whether the observation ended with the event (a death, a
+claim, a lapse) or was censored (still alive or in force when observation
+stopped). The estimate of surviving beyond time t is the product, over the
+event times up to t, of (1 - d / n), with d the events at that time and n
+the number still at risk just before it. Censored rows count in n until
+they leave.
 }
 \examples{
 sc_kaplan_meier(data.frame(time = c(1, 2, 2, 3, 5, 8, 8, 9), status = c(1, 1, 0, 1, 0, 1, 1, 0)))

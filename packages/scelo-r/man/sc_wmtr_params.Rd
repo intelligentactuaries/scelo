@@ -41,41 +41,69 @@ SC_DEFAULT_WMTR_PARAMS
 \method{print}{scelo_wmtr_params}(x, ...)
 }
 \arguments{
-\item{population}{Residents (informational).}
+\item{population}{Number of residents. Informational: the forecast does
+not use it.}
 
-\item{sqftPerResident}{Floor space per resident, the spatial input to R.}
+\item{sqftPerResident}{Living space per resident, in square feet. It
+feeds the spatial part of R, which is highest around 250 and falls away
+below 100 and above 400.}
 
-\item{alphaM, alphaT, alphaR}{Cobb-Douglas exponents of material, time and relational capital (normalised to sum to 1 when run).}
+\item{alphaM, alphaT, alphaR}{The weights (Cobb-Douglas exponents) of
+material capital, time and relational capital in
+W = M^alphaM * T^alphaT * R^alphaR. They are rescaled to sum to 1 when
+the forecast runs.}
 
-\item{wF, wRel, wS}{Weights of family, religion and space inside R.}
+\item{wF, wRel, wS}{The weights of family, religion and living space inside
+R. They are rescaled to sum to 1.}
 
-\item{pProduction, pFamily, pReligion, pSpatial, pLeisure}{Time allocation (normalised to sum to 1 when run).}
+\item{pProduction, pFamily, pReligion, pSpatial, pLeisure}{How time is shared
+out between production, family, religion, the home and leisure. They
+are rescaled to sum to 1. T is the production share plus 0.3 of the
+leisure share; time given to family and religion builds those two parts
+of R.}
 
-\item{initFamily, initReligion}{Initial family and religion capital in \verb{[0, 1]}.}
+\item{initFamily, initReligion}{The starting levels of family capital and
+religious capital, each between 0 and 1.}
 
-\item{shock}{\code{"mild"}, \code{"moderate"} or \code{"severe"} (see \link{SC_SHOCK_PARAMS}).}
+\item{shock}{The shock environment: \code{"mild"}, \code{"moderate"} or \code{"severe"}
+(how often shocks arrive and how hard they hit; see \link{SC_SHOCK_PARAMS}).}
 
-\item{collapse, recovery, growth, stability}{Outcome thresholds: collapsed below \code{collapse * W0} for \code{recovery} consecutive years; grew above \code{1 + growth}; declined below \code{1 - stability}.}
+\item{collapse, recovery, growth, stability}{The outcome thresholds. A path
+has collapsed when W stays below \code{collapse} times its starting value
+for \code{recovery} years in a row; it grew when it ends more than \code{growth}
+(a fraction, 0.2 is 20\\%) above its starting W; it declined when it
+ends more than \code{stability} below it; between the two it stabilized.}
 
 \item{horizon}{Years simulated.}
 
-\item{nPaths}{Monte Carlo paths.}
+\item{nPaths}{Number of simulated (Monte Carlo) paths.}
 
-\item{seed}{Mulberry32 seed.}
+\item{seed}{Seed of the random number generator (Mulberry32); the same
+seed gives the same forecast.}
 
-\item{thresholds}{Optional list with \code{collapse}, \code{recovery}, \code{growth}, \code{stability} (overrides the four scalars).}
+\item{thresholds}{Optional list with any of \code{collapse}, \code{recovery},
+\code{growth}, \code{stability}; its entries override the four arguments of the
+same names.}
 
 \item{x}{A \code{scelo_wmtr_params} to print.}
 
 \item{...}{Ignored.}
 }
 \value{
-A list of class \code{scelo_wmtr_params}.
+A list of class \code{scelo_wmtr_params} with one element per
+parameter above (not \code{thresholds}).
 }
 \description{
-Single-community forecast parameters (\code{DEFAULT_WMTR_SINGLE_PARAMS} in
-the engine). Every argument has the engine's default; \code{thresholds} may
-carry the four outcome thresholds as one list (the shape the swarm's
+Holds every setting of one W(M, T, R) forecast: the weights of the three
+capitals, how time is spent, the shock environment, the outcome
+thresholds and the size of the simulation.
+}
+\details{
+W is wealth in the widest sense; M is material capital, T is time and R
+is relational capital. Every argument has the engine's default
+(\code{DEFAULT_WMTR_SINGLE_PARAMS}), so \code{sc_wmtr_params()} gives them all and
+\code{sc_wmtr_params(shock = "severe")} changes one. \code{thresholds} may carry
+the four outcome thresholds as one list (the shape the swarm's
 \verb{/api/wmtr} config uses).
 }
 \examples{

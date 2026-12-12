@@ -14,18 +14,34 @@ sc_classify(
 )
 }
 \arguments{
-\item{w_hist}{Wealth by year, year 0 first.}
+\item{w_hist}{Wealth W by year, year 0 first.}
 
-\item{w0}{Initial wealth.}
+\item{w0}{The starting wealth the path is compared with.}
 
-\item{collapse, recovery, growth, stability}{Thresholds (see \code{\link[=sc_wmtr_params]{sc_wmtr_params()}}).}
+\item{collapse}{The collapse level as a fraction of \code{w0}.}
+
+\item{recovery}{Consecutive years below the collapse level that make a
+collapse.}
+
+\item{growth}{The rise over \code{w0}, as a fraction, beyond which the path
+grew.}
+
+\item{stability}{The fall below \code{w0}, as a fraction, beyond which the
+path declined.}
 }
 \value{
 One of \code{"collapsed"}, \code{"grew"}, \code{"declined"}, \code{"stabilized"}.
 }
 \description{
-Outcome of a wealth path: \code{collapsed} (below \code{collapse * w0} for
-\code{recovery} consecutive years), \code{grew}, \code{declined} or \code{stabilized}.
+Labels one wealth path with its outcome: collapsed, grew, declined or
+stabilized.
+}
+\details{
+The tests are applied in this order: \code{"collapsed"} when wealth stayed
+below \code{collapse * w0} for \code{recovery} years in a row at any point of the
+path; \code{"grew"} when the last value is above \code{w0 * (1 + growth)};
+\code{"declined"} when the last value is below \code{w0 * (1 - stability)};
+\code{"stabilized"} otherwise.
 }
 \examples{
 sc_classify(c(1, 1.3), 1)

@@ -19,21 +19,37 @@ sc_from_force(delta)
 sc_discount_rate(i)
 }
 \arguments{
-\item{i}{Effective annual rate.}
+\item{i}{Effective annual interest rate, as a decimal.}
 
-\item{m}{Conversions per year.}
+\item{m}{Number of times a year interest is converted (12 = monthly, the
+default; 4 = quarterly; 2 = half-yearly).}
 
-\item{i_m}{Nominal rate convertible m-thly.}
+\item{i_m}{Nominal annual rate convertible \code{m} times a year, as a
+decimal.}
 
-\item{delta}{Force of interest.}
+\item{delta}{Force of interest, as a decimal.}
 }
 \value{
-A number.
+The converted rate (a number, or a vector the length of the
+input).
 }
 \description{
-\code{sc_nominal()} gives i^(m) from an effective rate, \code{sc_effective()} the
-reverse, \code{sc_force()} the force of interest ln(1 + i), \code{sc_from_force()}
-its inverse, \code{sc_discount_rate()} d = i / (1 + i).
+Convert an annual interest rate from one way of quoting it to another.
+Throughout, \code{i} is the effective annual rate (the growth of 1 over one
+year).
+\itemize{
+\item \code{sc_nominal(i, m)} gives the nominal rate convertible \code{m} times a year,
+i^(m) = m * ((1 + i)^(1/m) - 1).
+\item \code{sc_effective(i_m, m)} goes the other way: i = (1 + i^(m) / m)^m - 1.
+\item \code{sc_force(i)} gives the force of interest (the continuously compounded
+rate), delta = log(1 + i).
+\item \code{sc_from_force(delta)} goes the other way: i = exp(delta) - 1.
+\item \code{sc_discount_rate(i)} gives the effective rate of discount,
+d = i / (1 + i) (interest paid at the start of the year).
+}
+
+All rates are decimals (0.05 for 5 \%) and vectors are converted element
+by element.
 }
 \examples{
 sc_effective(sc_nominal(0.05, 12), 12)

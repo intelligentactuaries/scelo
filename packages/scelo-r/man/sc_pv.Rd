@@ -10,22 +10,39 @@ sc_pv(cashflows, rate, times = NULL)
 sc_npv(rate, cashflows, t0 = TRUE)
 }
 \arguments{
-\item{cashflows}{Cash flows.}
+\item{cashflows}{The cash flows, in time order (outlays negative).}
 
-\item{rate}{A flat effective annual rate or a curve (see \code{\link[=sc_discount_curve]{sc_discount_curve()}}).}
+\item{rate}{For \code{sc_pv()}: a flat annual rate (\code{0.04}), or a curve of zero rates (spot rates,
+annual-compound) by tenor in years, in any of these shapes: a named
+numeric vector of rates by tenor (\code{c(`1` = 0.03, `5` = 0.04)}); a list
+of \code{c(tenor, rate)} pairs or a two-column matrix; or a data frame with a
+tenor column (named like \code{tenor}, \code{maturity}, \code{term}, \code{years}) and a
+rate column (named like \code{rate}, \code{zero_rate}, \code{spot}, \code{yield}). Rates are
+decimals (0.04 = 4 \%). In a list of pairs, a matrix or a data frame,
+rates are read as percentages and divided by 100 when any of them is
+above 1; a flat rate or a named vector is taken as given. Between quoted
+tenors the rate is interpolated linearly; before the first and after the
+last it is held flat.
+For \code{sc_npv()}: the effective rate per period as a decimal.}
 
-\item{times}{Payment times (default 1, 2, ...).}
+\item{times}{For \code{sc_pv()}: the payment time of each cash flow, in years.
+Left \code{NULL}, the cash flows fall at times 1, 2, 3, ... (the first one a
+year from now).}
 
-\item{t0}{Whether the first cash flow is at time 0.}
+\item{t0}{For \code{sc_npv()}: \code{TRUE} (the default) when the first cash flow is
+at time 0; \code{FALSE} when it is at time 1, one period from now.}
 }
 \value{
-A number.
+A number: the present value.
 }
 \description{
-\code{sc_pv()} discounts cash flows at \code{times} (default 1, 2, ...) under a flat
-rate or a curve (zero rates by tenor, any shape \code{\link[=sc_discount_curve]{sc_discount_curve()}}
-accepts). \code{sc_npv()} discounts a stream starting at time 0 (\code{t0 = TRUE},
-Excel-unlike) or time 1 at a flat rate.
+\code{sc_pv()} discounts a stream of cash flows to today and adds them up: the
+present value (PV), at a flat rate or on a curve,
+PV = Σ CF_t · (1 + z_t)^(−t), where z_t is the zero rate for time t.
+\code{sc_npv()} computes the net present value (NPV) of yearly cash flows at a
+flat rate with the first one falling today (time 0, typically the
+outlay); note that Excel's \code{NPV} puts the first one at time 1, which is
+\code{t0 = FALSE} here.
 }
 \examples{
 sc_pv(rep(100, 5), 0.05)

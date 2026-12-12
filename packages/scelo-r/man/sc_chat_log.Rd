@@ -7,15 +7,18 @@
 sc_chat_log(since = NULL, limit = 500)
 }
 \arguments{
-\item{since}{Only entries after this timestamp (ms).}
+\item{since}{Only entries after this time, as a timestamp in
+milliseconds.}
 
-\item{limit}{Maximum entries.}
+\item{limit}{The most entries to return.}
 }
 \value{
-A data frame.
+A data frame, one row per exchange, with the fields the swarm
+records for it.
 }
 \description{
-The swarm's audit transcript (every LLM exchange), newest last.
+Lists every exchange the swarm has had with a language model, oldest
+first: its audit transcript.
 }
 \examples{
 \dontrun{

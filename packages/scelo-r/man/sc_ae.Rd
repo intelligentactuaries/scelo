@@ -15,25 +15,50 @@ sc_ae(
 )
 }
 \arguments{
-\item{df}{A data frame with age, deaths and exposure columns.}
+\item{df}{The experience: one row per age (or per finer cell) with an
+age, the deaths observed and the exposure.}
 
-\item{expected}{The expected mortality basis (see \code{\link[=sc_qx]{sc_qx()}}).}
+\item{expected}{The mortality basis to compare against: a data frame with
+age and qx columns, a numeric vector of qx named by age, a list of
+Gompertz-Makeham parameters, \code{"makeham"} / \code{"gompertz"}, or a \code{scelo_qx}
+(\code{\link[=sc_qx]{sc_qx()}} describes each). Left \code{NULL}: Scelo's ILLUSTRATIVE
+Gompertz-Makeham basis. An age the basis does not cover adds no expected
+deaths.}
 
-\item{age, deaths, exposure}{Column names, inferred when \code{NULL}.}
+\item{age}{Name of the age column. Left \code{NULL}, it is found by name:
+\code{age}, \code{age_at_entry}, \code{attained_age}, \code{x} and similar.}
 
-\item{band}{Width of the age bands in years.}
+\item{deaths}{Name of the column of deaths observed. Found by name:
+\code{deaths}, \code{d}, \code{dx}, \code{actual_deaths}, \code{died}, \code{events}, \code{actual}. A
+blank cell counts as 0.}
 
-\item{by}{A grouping column.}
+\item{exposure}{Name of the exposure column: the lives or life-years at
+risk. Found by name: \code{exposure}, \code{exposed_to_risk}, \code{etr},
+\code{person_years}, \code{policy_years} and similar. A row with a missing age or
+exposure is left out.}
+
+\item{band}{The width of the age bands in years: 5 gives 60–64, 65–69
+and so on; 1 gives single ages.}
+
+\item{by}{Name of a column to split the study by (sex, smoker status,
+product): one block of age bands per value. The total row is for all
+values together.}
 }
 \value{
-A \code{scelo_table}.
+A \code{scelo_table}: one row per age band (per value of \code{by} when
+given), then a \code{total} row, with the columns \verb{age band}, \code{exposure},
+\verb{actual deaths}, \verb{expected deaths}, \code{A/E} (actual / expected) and
+\verb{crude qx} (actual deaths / exposure). With \code{by}, its column comes first
+and reads \code{all} on the total row.
 }
 \description{
-Exposure, actual deaths, expected deaths = sum of exposure x qx(basis),
-A/E and crude qx per \code{band}-year age band, with a total row. \code{expected}
-defaults to the illustrative Makeham basis; pass a qx data frame, a named
-qx vector, a \code{scelo_qx} or Makeham parameters. \code{by} adds a grouping
-column.
+Compares the deaths that happened with the deaths a mortality basis
+predicts, by age band (an actual-versus-expected, or A/E, study). For each
+row, expected deaths = exposure * qx of the expected basis at that age (qx
+is the probability of dying within the year). The rows are summed into
+\code{band}-year age bands and A/E = actual deaths / expected deaths. A/E above
+1 means more deaths than the basis predicts (heavier mortality), below 1
+fewer. A total row closes the table.
 }
 \examples{
 x <- data.frame(age = rep(60:69, each = 3), deaths = rep(c(1, 0, 2), 10), exposure = 100)

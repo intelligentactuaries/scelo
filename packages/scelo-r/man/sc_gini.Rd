@@ -7,18 +7,29 @@
 sc_gini(actual, predicted, exposure = NULL)
 }
 \arguments{
-\item{actual}{Observed values.}
+\item{actual}{What was observed on each row.}
 
-\item{predicted}{Model predictions.}
+\item{predicted}{The model's prediction for the same rows, in the same
+order.}
 
-\item{exposure}{Weights (1 per row when \code{NULL}).}
+\item{exposure}{The exposure or weight of each row. \code{NULL}: every row
+weighs 1.}
 }
 \value{
-A number.
+A number: the exposure-weighted Gini coefficient.
 }
 \description{
-Exposure-weighted Gini of the actuals ordered by the prediction (0 = no
-discrimination).
+Scores how well a prediction ranks the risks, as a Gini coefficient: 0
+for no better than chance, higher for a sharper ranking.
+}
+\details{
+The rows are ordered from the lowest prediction to the highest, and the
+cumulative share of the actuals is plotted against the cumulative share
+of the exposure (a Lorenz curve). The Gini coefficient is 1 - 2 times the
+area under that curve. When the prediction says nothing about the actuals
+the curve is the diagonal and the coefficient is about 0; the more of the
+actual claims sit with the rows predicted highest, the larger it is. Only
+the order of the predictions matters, not their level.
 }
 \examples{
 sc_gini(c(0, 1, 0, 2, 3), c(0.1, 0.5, 0.2, 0.9, 1.2))

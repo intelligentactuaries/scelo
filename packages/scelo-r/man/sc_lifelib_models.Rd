@@ -7,11 +7,21 @@
 sc_lifelib_models()
 }
 \value{
-A data frame with \code{library}, \code{status}, \code{models}, \code{note}.
+A data frame, one row per library, with the columns
+\itemize{
+\item \code{library}: the name to pass to \code{\link[=sc_lifelib_run]{sc_lifelib_run()}};
+\item \code{status}: \code{active} (maintained by lifelib), \code{legacy} (deprecated by
+lifelib, kept for older work) or \code{draft} (not yet final in lifelib
+0.14.0);
+\item \code{models}: the main models in the library;
+\item \code{note}: one line on what the library does.
+}
 }
 \description{
-One row per library with its status (active / legacy / draft), headline
-models and a one-line note.
+Lists the lifelib libraries Scelo works with, their status and their main
+models. lifelib is an open-source collection of actuarial projection
+models written in Python on the modelx package. \code{\link[=sc_lifelib_run]{sc_lifelib_run()}} runs
+one of them.
 }
 \examples{
 sc_lifelib_models()[, c("library", "status")]

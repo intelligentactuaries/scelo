@@ -9,11 +9,15 @@ sc_note(x, text)
 \arguments{
 \item{x}{A \code{scelo_table}.}
 
-\item{text}{The note.}
+\item{text}{The caveat or explanation to add (a string).}
 }
 \value{
-The table, with the note appended.
+The table, with the note added after the existing ones.
 }
 \description{
-Append a note to a table
+Adds one note to a table. Notes print under the table and travel with it
+into reports.
+}
+\examples{
+sc_notes(sc_note(sc_table(data.frame(x = 1)), "toy data"))
 }

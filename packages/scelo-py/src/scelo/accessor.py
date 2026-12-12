@@ -44,7 +44,44 @@ _METHODS = {
 
 @pd.api.extensions.register_dataframe_accessor("sc")
 class SceloAccessor:
-    """``df.sc.<function>(...)`` for every frame-first Scelo function."""
+    """Call Scelo functions as methods of any DataFrame: ``df.sc.profile()`` is ``sc.profile(df)``.
+
+    Importing ``scelo`` adds the ``sc`` accessor to every pandas
+    DataFrame. Each method passes the frame as the function's first
+    argument and forwards the rest, so the arguments and the result are
+    those of the function of the same name (see its own help, for example
+    ``help(sc.clean)``). Results that are tables can be chained:
+    ``df.sc.triangle().sc.mack()``.
+
+    The methods available:
+
+    * soft data: ``profile``, ``describe``, ``types``, ``missing``,
+      ``tab``, ``corr``, ``outliers``, ``inliers``, ``suggest``,
+      ``clean``, ``dedupe``, ``snake_names``, ``impute``,
+      ``cap_outliers``, ``parse_dates``, ``parse_numbers``, ``join``,
+      ``append``, ``combine``, ``diff``;
+    * reserving: ``triangle``, ``chain_ladder``, ``mack``, ``bf``,
+      ``bootstrap``, ``reserve``, ``ldf``, ``cdf``, ``ata``;
+    * life: ``life_table``, ``commutation``, ``factors`` (the frame is
+      the mortality table), ``ae``, ``model_points``, ``graduate``,
+      ``lee_carter``, ``kaplan_meier``, ``basicterm``;
+    * pricing and fairness: ``glm``, ``freq_sev``, ``loss_ratio``,
+      ``fairness``, ``fairness_audit``;
+    * workspace: ``bottleneck``, ``active_subspace``;
+    * hard data: ``hard``.
+
+    Any other name raises ``AttributeError`` listing these.
+
+    Parameters
+    ----------
+    obj : DataFrame
+        The frame the accessor is attached to (pandas supplies it).
+
+    Examples
+    --------
+    >>> sc.sample("claims").sc.missing().index[0]
+    'incurred'
+    """
 
     def __init__(self, obj: pd.DataFrame) -> None:
         self._obj = obj

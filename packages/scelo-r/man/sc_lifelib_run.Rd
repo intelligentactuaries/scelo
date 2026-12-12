@@ -13,38 +13,54 @@ sc_lifelib_run(
 )
 }
 \arguments{
-\item{library}{A lifelib library (see \code{\link[=sc_lifelib_models]{sc_lifelib_models()}}).}
+\item{library}{The lifelib library: one of the names in
+\code{sc_lifelib_models()$library}.}
 
-\item{model}{A model in it.}
+\item{model}{The model in that library (\code{\link[=sc_lifelib_models]{sc_lifelib_models()}} lists the
+main ones).}
 
-\item{model_points}{A policy / model-point file (mapped with
-\code{\link[=sc_normalise_model_points]{sc_normalise_model_points()}}); \code{NULL} runs the model's own table.}
+\item{model_points}{Your policy or model-point file, tidied with
+\code{\link[=sc_normalise_model_points]{sc_normalise_model_points()}} (which lists the column names it
+recognises). Left \code{NULL}: the model runs on its own sample table.}
 
-\item{space}{The modelx space holding \code{result_cf()} / \code{result_pv()}.}
+\item{space}{The part of the model (a modelx "space") that holds
+\code{result_cf()} and \code{result_pv()}. \code{"Projection"} is the right one for the
+basiclife and savings models.}
 
-\item{premium_from_file}{Use the file's \code{premium_pp} (when present)
-instead of lifelib's premium table.}
+\item{premium_from_file}{\code{TRUE}: use the premiums in your file's
+\code{premium_pp} column when it has one. \code{FALSE} (or a file with no premium
+column): let lifelib work the premiums out from its own premium table.}
 }
 \value{
-A \code{scelo_table} of cash flows by \code{t}, with attributes \code{pv}
-(data frame), \code{meta} (list) and \code{model} (the modelx model).
+A \code{scelo_table}: the cash flows of the whole book by projection
+step \code{t} (months for the monthly models), in the model's own columns;
+for BasicTerm_ME these are \code{Premiums}, \code{Claims}, \code{Expenses},
+\code{Commissions} and \verb{Net Cashflow}.
+
+Its attributes hold \code{pv} (a data frame of present values, one row per
+model point, ids in the first column), \code{meta} (a list: library, model,
+the lifelib and modelx versions, where the premiums came from, the
+number of model points) and \code{model} (the live modelx model).
 }
 \description{
-Reads \code{library/model} with modelx (copying the library into
-\code{\link[=sc_lifelib_home]{sc_lifelib_home()}} the first time), sets the model-point table and
-returns the aggregate cash flows (\code{result_cf()}), with the per-policy
-present values (\code{result_pv()}, ids in the first column) in the \code{pv}
-attribute, run metadata in
-\code{meta} and the live modelx model in \code{model}. Works for the
-model-point-driven models (basiclife BasicTerm_\emph{, savings CashValue_});
-for other libraries it returns whatever \code{space.result_cf()} /
-\code{result_pv()} give, or stops with a pointer to the model's own API.
+Runs a lifelib model on your model points and returns the cash flows it
+projects. The first time a library is used it is copied into
+\code{\link[=sc_lifelib_home]{sc_lifelib_home()}}. The model is then read with modelx, its model-point
+table is replaced by yours, and its results are collected.
 }
 \details{
-lifelib has no R implementation: this needs the \code{reticulate} package
-and a Python with lifelib and modelx (\verb{pip install "scelo[life]"}).
-Without them the function stops and says so; \code{\link[=sc_basicterm]{sc_basicterm()}} is the
-base-R projection that needs no Python.
+lifelib is a Python library with no R version: this needs the \code{reticulate}
+package and a Python with lifelib and modelx
+(\verb{pip install "scelo[life]"} installs the versions Scelo is checked
+against, lifelib 0.14.0 and modelx 0.32.0). Set \code{SCELO_LIFELIB_PYTHON} to
+the Python to use when reticulate does not find it. Without them the call
+stops and says so. \code{\link[=sc_basicterm]{sc_basicterm()}} is Scelo's own version of the
+BasicTerm_ME projection, in base R, and needs no Python.
+
+It works for the models driven by a model-point table (basiclife
+\verb{BasicTerm_*}, savings \verb{CashValue_*}). For another library it returns what
+the model's \code{result_cf()} and \code{result_pv()} give, or stops and points you
+to the model's own interface.
 }
 \examples{
 \dontrun{

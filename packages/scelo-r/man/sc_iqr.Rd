@@ -7,8 +7,16 @@
 sc_iqr(x)
 }
 \arguments{
-\item{x}{Numbers.}
+\item{x}{A numeric vector. \code{NA} and infinite values are left out.}
+}
+\value{
+One number, q3 - q1, with the quartiles as \code{\link[=sc_quantile]{sc_quantile()}}
+computes them (type 7).
 }
 \description{
-Interquartile range (type 7)
+Computes the interquartile range (IQR): the upper quartile minus the
+lower quartile, the spread of the middle half of the data.
+}
+\examples{
+sc_iqr(c(1, 2, 3, 4, 100))
 }

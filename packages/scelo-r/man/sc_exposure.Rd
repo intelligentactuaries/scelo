@@ -16,33 +16,50 @@ sc_exposure(
 )
 }
 \arguments{
-\item{df}{A data frame.}
+\item{df}{One row per policy or life.}
 
-\item{start, end}{Date column names (ISO dates, Date or POSIXt).}
+\item{start}{Name of the column with the date observation starts: a
+\code{Date}, a date-time, or text. Text is best written as \code{2020-01-31};
+\code{2020/01/31}, \code{01/31/2020} (month first; day first only when the first
+date cannot be read month first), \code{31-01-2020} and \code{20200131} are also
+read, one form for the whole column.}
 
-\item{birth}{Date-of-birth column; when \code{NULL}, \code{age_col} (entry age) is
-used.}
+\item{end}{Name of the column with the date observation ends: death, exit
+or the end of the study. A row with a missing date, or whose end is not
+after its start, is left out.}
 
-\item{age_col}{Entry-age column, inferred when \code{NULL} and \code{birth} is not
-given.}
+\item{birth}{Name of the date-of-birth column. Age at the start is then
+(start - birth) in days / 365.25. Left \code{NULL}, \code{age_col} is used.}
 
-\item{event}{Event column (1 / TRUE / yes / dead / died / event / claim
-count as deaths).}
+\item{age_col}{Name of the column of age at the start date (it may be
+fractional), used when \code{birth} is not given. Left \code{NULL}, it is found by
+name: \code{age}, \code{age_at_entry}, \code{issue_age} and similar.}
 
-\item{by_year}{Split the exposure by calendar year as well.}
+\item{event}{Name of the column saying whether observation ended in
+death: \code{1}, \code{TRUE}, \code{yes}, \code{y}, \code{dead}, \code{died}, \code{event} and \code{claim}
+(capitals ignored) count as a death, anything else does not. Left
+\code{NULL}, no deaths are counted.}
 
-\item{age_basis}{Age definition; only \code{"last"} (age last birthday) is
-implemented.}
+\item{by_year}{\code{TRUE}: split the exposure by calendar year as well,
+adding a \code{year} column. Each piece between two birthdays goes to the
+calendar year in which it starts.}
+
+\item{age_basis}{The age definition. Only \code{"last"} (age last birthday) is
+implemented, and the argument has no effect.}
 }
 \value{
-A \code{scelo_table}: age, (year), exposure, deaths, crude_qx.
+A \code{scelo_table}, one row per age (per age and year with
+\code{by_year}): \code{age}, \code{year} (with \code{by_year}), \code{exposure} (policy-years),
+\code{deaths} and \code{crude_qx} (deaths / exposure, a central rate).
 }
 \description{
-Policy-years at risk by attained age (and calendar year), from start / end
-dates, with deaths if \code{event} is given. Age is attained age from \code{birth}
-(or the entry \code{age_col} advanced from \code{start}); each policy's time at
-risk is split across the integer ages (age last birthday) it passes
-through.
+Computes the central exposure to risk by age from policy start and end
+dates: the policy-years lived at each age, with the deaths. The time
+between each policy's start and end is cut at its birthdays, and each
+piece is added to the whole age the life had then (age last birthday).
+With an \code{event} column, a death is counted at the age at exit. Deaths over
+exposure is then a central rate of mortality, which \code{\link[=sc_mx_to_qx]{sc_mx_to_qx()}} turns
+into qx.
 }
 \examples{
 sc_exposure(data.frame(start = "2020-01-01", end = "2022-01-01", age = 40.5, died = 1),

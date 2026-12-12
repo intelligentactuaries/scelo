@@ -7,20 +7,38 @@
 sc_cape_cod(tri, premium, average = "volume", tail_factor = 1)
 }
 \arguments{
-\item{tri}{A triangle (see \code{\link[=sc_triangle]{sc_triangle()}}), numeric matrix or long claims file.}
+\item{tri}{The triangle (see \code{\link[=sc_triangle]{sc_triangle()}} and \code{\link[=sc_from_wide]{sc_from_wide()}}),
+cumulative or incremental, or a numeric matrix with origins in rows and
+development lags in columns. A long claims file is also accepted: it is
+turned into a triangle first with \code{sc_triangle(tri)} and its inferred
+columns.}
 
-\item{premium}{Premium per origin.}
+\item{premium}{Premium per origin, oldest first, one value per row of the
+triangle.}
 
-\item{average}{\code{"volume"} (weighted), \code{"simple"} or \code{"regression"} link ratios.}
+\item{average}{How each link ratio (the factor from one development lag to
+the next) is averaged over the origins: \code{"volume"} (the default), the
+volume-weighted classical chain-ladder factor f_k = Σ C(o,k+1) / Σ C(o,k);
+\code{"simple"}, the plain mean of the individual ratios C(o,k+1) / C(o,k);
+or \code{"regression"}, least squares through the origin,
+Σ C(o,k)·C(o,k+1) / Σ C(o,k)². Any other value is refused.}
 
-\item{tail_factor}{Tail factor beyond the last observed lag.}
+\item{tail_factor}{Factor for development beyond the last lag of the
+triangle (1 = the oldest origin is fully developed). \code{\link[=sc_tail]{sc_tail()}}
+estimates one from the pattern of the link ratios.}
 }
 \value{
-A \link{scelo_reserving} result (method \code{"cape-cod"}) with \code{detail$elr}.
+A \link{scelo_reserving} result (method \code{"cape-cod"}). Its \code{table} has
+the chain-ladder columns plus \code{premium} and \code{used_premium} (premium /
+cdf); the basis line and \code{detail$elr} give the loss ratio found.
 }
 \description{
-Stanard–Bühlmann: ELR = Σ latest / Σ (premium × \%developed), then
-Bornhuetter–Ferguson with that ELR.
+Reserves a triangle with the Cape Cod (Stanard-Bühlmann) method: one loss
+ratio for the whole book, estimated from the triangle itself. The expected
+loss ratio (ELR) is the claims to date over the premium "used up" so far:
+ELR = Σ latest / Σ (premium / CDF), where CDF is the chain-ladder
+cumulative development factor at each origin's latest lag. The reserve is
+then Bornhuetter-Ferguson's with that ratio: premium × ELR × (1 − 1/CDF).
 }
 \examples{
 sc_cape_cod(sc_triangle(sc_sample("claims")), premium = rep(800000, 7))

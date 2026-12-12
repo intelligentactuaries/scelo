@@ -7,26 +7,53 @@
 sc_active_subspace(df, readout, drivers = NULL, max_rows = 20000)
 }
 \arguments{
-\item{df}{A data frame.}
+\item{df}{A data frame with one row per observation.}
 
-\item{readout}{The output column.}
+\item{readout}{The output column to explain.}
 
-\item{drivers}{Driver columns (every other numeric column by default).}
+\item{drivers}{The input columns. \code{NULL}: every numeric column except
+\code{readout}. Rows with a missing value are left out.}
 
-\item{max_rows}{Thin the frame to at most this many rows.}
+\item{max_rows}{A larger frame is thinned to about this many rows by
+taking every k-th row.}
 }
 \value{
-A \code{scelo_table} with \code{direction}, \code{eigenvalue}, \code{sensitivity_share},
-\code{variance_share}, \code{name}, \code{loadings} (up to six directions); attributes
-\code{rank}, \code{participation_ratio}, \code{surrogate_r2}, \code{sensitivity_spectrum},
-\code{variance_spectrum}, \code{directions} (the eigenvector matrix).
+A \code{scelo_table} with one row per direction, the most important
+first, six at most: \code{direction} (its rank, 1 for the most sensitive);
+\code{eigenvalue} (mean squared slope of the readout along it);
+\code{sensitivity_share} (its eigenvalue as a share of the total);
+\code{variance_share} (the share of the drivers' variance along it); \code{name}
+(the drivers that weigh most in it, with their sign); \code{loadings} (every
+driver with a weight of at least 0.2 in it). The basis gives the number
+of drivers, the R^2 of the quadratic approximation (how far to trust
+it), the rank (the number of directions with an eigenvalue above 0.1\\%
+of the largest) and the participation ratio (PR). Attributes: \code{rank},
+\code{participation_ratio}, \code{surrogate_r2}, \code{sensitivity_spectrum} (all
+eigenvalues of C), \code{variance_spectrum} (eigenvalues of the drivers'
+covariance) and \code{directions} (the eigenvectors, one per column).
 }
 \description{
-Eigen-directions of the gradient covariance C = E(grad f grad f') of a
-linear-quadratic surrogate of the readout. Reports each direction's
-sensitivity share, input-variance share and named loadings: a direction
-can carry most of the decision and almost none of the variance (the
-workspace signature).
+Finds the few combinations of inputs that an output actually responds to
+(its active subspace), and how much each one matters.
+}
+\details{
+An output (the readout: a premium, a reserve, an annuity value) may
+depend on many drivers yet change along only a few directions in them. To
+find those directions the readout is first approximated by a quadratic
+surface in the standardised drivers (a regression on the drivers, their
+squares and their pairwise products). The gradient of that surface, the
+direction of steepest change, is taken at every row, and the matrix
+C = E(grad f grad f'), the average of the gradients' outer products, is
+split into its eigenvectors. An eigenvector with a large eigenvalue is a
+direction along which the readout changes a lot; one with a near-zero
+eigenvalue can be ignored.
+
+Each direction is reported with its sensitivity share (how much of the
+readout's responsiveness it carries) beside its variance share (how much
+of the drivers' own variation lies along it). A direction can carry most
+of the decision and almost none of the variance: that is the workspace
+signature, and it is why a method that looks only at variance, such as
+principal component analysis (PCA), can miss what matters.
 }
 \examples{
 ws <- sc_sample("workspace-demo")

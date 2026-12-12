@@ -17,33 +17,43 @@ sc_society(
 )
 }
 \arguments{
-\item{scenario}{Scenario text.}
+\item{scenario}{The event to simulate, in plain words, for example
+\code{"a 3-month fuel shortage"}.}
 
-\item{size}{Agents to simulate.}
+\item{size}{How many people to simulate, from 20 to 2000.}
 
-\item{seed}{Seed (echoed by the server).}
+\item{seed}{The random seed. \code{NULL}: the swarm picks one and reports it;
+send it back to reproduce the run exactly.}
 
-\item{drugs}{Optional drug names.}
+\item{drugs}{Drug names to pass to the simulation.}
 
-\item{population}{Population the sample scales to.}
+\item{population}{The real population the totals are scaled to. \code{NULL}:
+the swarm's default (South Africa's).}
 
-\item{concurrency}{Server-side concurrency.}
+\item{concurrency}{How many people to simulate at once. \code{NULL}: the
+swarm decides.}
 
-\item{fresh}{Bypass the cache.}
+\item{fresh}{\code{TRUE} ignores cached answers and asks the models again.}
 
-\item{timeout}{Seconds to allow for the stream.}
+\item{timeout}{Seconds to wait for the whole simulation.}
 
-\item{progress}{Print progress as agents complete.}
+\item{progress}{\code{TRUE} prints a running count of people done.}
 }
 \value{
-A \code{scelo_table} of agents with attributes \code{macro}, \code{macro_provenance}, \code{seed}, \code{refs}.
+A \code{scelo_table} with one row per simulated person (about 25
+columns, with \code{sim_status} marking anyone whose simulation failed). The
+notes give the scaled-up totals: workdays lost, the drag on gross
+domestic product (GDP), hospital admissions, excess deaths and insurer
+claims. \code{attr(, "macro")} holds those totals, \code{attr(, "macro_provenance")} how each was derived, \code{attr(, "seed")} the seed.
+People whose simulation failed are left out of every total.
 }
 \description{
-Simulate a population's response to a scenario: one row per agent (25
-columns) plus the macro roll-up as attributes. \code{size} 20 to 2000 agents;
-send the echoed \code{seed} back to reproduce a run exactly. Failed agents are
-flagged in \code{sim_status} and excluded from the macro figures
-(\code{attr(, "macro")}, with \code{attr(, "macro_provenance")}).
+Simulates how a population of AI-played people responds to a scenario,
+one row per person, with the totals scaled up. Each simulated person has
+an age, sex, health and work situation anchored to South African
+statistics, and reports what the scenario does to their behaviour,
+health and money. The answers are added up and scaled to the whole
+population. Needs a running swarm (see \code{\link[=sc_connect]{sc_connect()}}).
 }
 \examples{
 \dontrun{

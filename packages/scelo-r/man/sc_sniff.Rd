@@ -7,15 +7,25 @@
 sc_sniff(path, nbytes = 1024L)
 }
 \arguments{
-\item{path}{A file.}
+\item{path}{The file to inspect.}
 
-\item{nbytes}{Bytes to inspect.}
+\item{nbytes}{How many bytes to read from the start of the file (1024 =
+the first kilobyte).}
 }
 \value{
-A one-character delimiter (comma, tab or semicolon) or \code{NULL}.
+\code{","}, \code{"\\t"} (tab) or \code{";"}; \code{NULL} when the file is binary,
+empty, or has no candidate on every line (it does not look like
+delimited text).
 }
 \description{
-Reads the first KB, rejects binary content (NUL bytes, > 2 \% control
-bytes), drops the last (possibly truncated) line, keeps 20 lines and picks
-the candidate among comma, tab and semicolon whose minimum per-line count is highest.
+Works out which character separates the columns of a text file: comma,
+tab or semicolon. Reads the start of the file, refuses binary content (a
+NUL byte, or more than 2 \% control bytes), drops the last line read (it
+may be cut off), keeps up to 20 non-empty lines and picks the candidate
+that appears on every one of them the most times (the highest minimum
+count per line). This is the rule \code{\link[=sc_load]{sc_load()}} applies to \code{.txt} and other
+unrecognised extensions.
+}
+\examples{
+sc_sniff(system.file("extdata", "claims.csv", package = "scelo"))
 }

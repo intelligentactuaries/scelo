@@ -1,12 +1,20 @@
 """Workspace: the Hard Data layer's "global workspace" diagnostics.
 
+A model with many inputs often turns on only a few combinations of them.
+These diagnostics find those combinations. The vocabulary: a *driver* is an
+input column; a *head* is a column being explained (a reported figure); a
+*code* is one underlying direction, a weighted mix of the drivers; the
+*broadcast* is the table of weights that says how strongly each code feeds
+each head; the *workspace* is the small set of codes everything passes
+through.
+
 A port of the IDE's numpy bottleneck bridge (apps/web/.../bridges/
 bottleneckPython.ts) and the active-subspace pieces around it: which few
 directions in the drivers the report heads actually turn on, how sparse and
 non-negative the broadcast from codes to heads is, and whether the codes are
 causally aligned with the marginal slopes. The linear special case with one
-code is exactly Lee–Carter; see Denewade (2026), "A Global Workspace for
-Actuarial Models".
+code is exactly the Lee–Carter mortality model; see Denewade (2026), "A
+Global Workspace for Actuarial Models".
 """
 
 from __future__ import annotations
@@ -25,7 +33,30 @@ __all__ = ["bottleneck", "active_subspace", "participation_ratio"]
 
 
 def participation_ratio(eigenvalues: Sequence[float]) -> float:
-    """(Σλ)² / Σλ²: the effective number of directions."""
+    """Count how many directions really matter in a set of eigenvalues: the participation ratio (Σλ)² / Σλ².
+
+    The eigenvalues of a covariance matrix say how much of the variation
+    each direction carries. When one eigenvalue holds everything the ratio
+    is 1; when k eigenvalues are equal and the rest are zero it is k. In
+    between it is a fractional "effective number" of directions.
+
+    Parameters
+    ----------
+    eigenvalues : sequence of float
+        The eigenvalues (λ). Zero and negative entries are ignored.
+
+    Returns
+    -------
+    float
+        (sum of the eigenvalues)² / (sum of their squares); 0 when none is
+        positive.
+
+    Examples
+    --------
+    >>> import scelo as sc
+    >>> sc.participation_ratio([1, 1, 1, 0])
+    3.0
+    """
     w = np.asarray(eigenvalues, dtype=float)
     w = w[w > 0]
     return float(w.sum() ** 2 / np.sum(w ** 2)) if w.size else 0.0
@@ -43,11 +74,64 @@ def _name_code(loadings: np.ndarray, cols: Sequence[str]) -> str:
 
 @tool
 def bottleneck(df: pd.DataFrame, columns: Optional[Sequence[str]] = None, r: int = 3, l1: float = 1e-3, max_rows: int = 20_000) -> Table:
-    """Workspace bottleneck: r codes (top eigen-directions of the standardised drivers) broadcast non-negatively to every column.
+    """Find the few underlying directions (codes) behind a set of numeric columns and show how strongly each code feeds each column.
 
-    Returns the heads × codes broadcast matrix with the code names, and in
-    ``attrs``: participation ratio, reconstruction R², causal alignment and
-    sparsity (the IDE's four workspace metrics).
+    The columns are standardised (mean 0, standard deviation 1) and their
+    ``r`` leading principal directions are taken: the eigenvectors of their
+    covariance matrix with the largest eigenvalues, as in principal
+    component analysis (PCA). These are the codes, each named after the
+    columns that weigh most in it ("mortality trend up, cohort effect
+    down"). Every column, called a head here, is then rebuilt from the
+    codes with weights that may not be negative; small weights are pushed
+    to exactly zero by a penalty. The table of weights, heads × codes, is
+    the broadcast. Four figures say how good the picture is:
+
+    * participation ratio (PR): the effective number of codes in use;
+    * reconstruction R²: the share of the columns' variance the codes
+      reproduce, averaged over the columns;
+    * causal alignment: how well each code's weights match the slopes of
+      the columns on that code (squared correlation, averaged over codes);
+    * sparsity: the share of weights that are practically zero (below 2 %
+      of the largest).
+
+    Parameters
+    ----------
+    df : DataFrame
+        One row per observation (policy, scenario, model run).
+    columns : sequence of str, optional
+        The columns to analyse. Left out, every numeric column. Rows with a
+        missing value in any of them are left out.
+    r : int, default 3
+        Number of codes to keep. It is held between 1 and the number of
+        columns minus 1.
+    l1 : float, default 0.001
+        Strength of the penalty that pushes small broadcast weights to zero
+        (an L1, or lasso, penalty). Larger gives a sparser broadcast.
+    max_rows : int, default 20000
+        A larger frame is thinned to about this many rows by taking every
+        k-th row, to keep the fit fast.
+
+    Returns
+    -------
+    Table
+        The broadcast: one row per column (index ``head``) and one column
+        per code, named ``code k: <name>``, holding the weight, 0 or
+        positive, with which the code feeds that column. The basis line
+        gives the four figures. ``attrs`` holds ``participation_ratio``,
+        ``reconstruction_r2``, ``causal_alignment``, ``sparsity``,
+        ``code_loadings`` (a DataFrame, columns × codes, of each code's
+        make-up) and ``eigenvalues`` (all of them, largest first).
+
+    Raises
+    ------
+    ValueError
+        Fewer than 10 complete rows or fewer than 3 columns.
+
+    Examples
+    --------
+    >>> import scelo as sc
+    >>> b = sc.bottleneck(sc.sample("workspace-demo").iloc[:, :6], r=2)
+    >>> b.attrs["causal_alignment"]
     """
     cols = list(columns) if columns is not None else numeric_columns(df)
     X = df[cols].apply(pd.to_numeric, errors="coerce").dropna()
@@ -106,11 +190,66 @@ def bottleneck(df: pd.DataFrame, columns: Optional[Sequence[str]] = None, r: int
 
 @tool
 def active_subspace(df: pd.DataFrame, readout: str, drivers: Optional[Sequence[str]] = None, *, max_rows: int = 20_000) -> Table:
-    """Active subspace of a readout: eigen-directions of the gradient covariance C = E[∇f ∇fᵀ] of a linear-quadratic surrogate.
+    """Find the few combinations of inputs that an output actually responds to (its active subspace), and how much each one matters.
 
-    Reports each direction's sensitivity share, input-variance share and
-    named loadings: a direction can carry most of the decision and almost
-    none of the variance (the workspace signature).
+    An output (the readout: a premium, a reserve, an annuity value) may
+    depend on many drivers yet change along only a few directions in them.
+    To find those directions the readout is first approximated by a
+    quadratic surface in the standardised drivers (a regression on the
+    drivers, their squares and their pairwise products). The gradient of
+    that surface, the direction of steepest change, is taken at every row,
+    and the matrix C = E[∇f ∇fᵀ], the average of the gradients' outer
+    products, is split into its eigenvectors. An eigenvector with a large
+    eigenvalue is a direction along which the readout changes a lot; one
+    with a near-zero eigenvalue can be ignored.
+
+    Each direction is reported with its sensitivity share (how much of the
+    readout's responsiveness it carries) beside its variance share (how
+    much of the drivers' own variation lies along it). A direction can
+    carry most of the decision and almost none of the variance: that is the
+    workspace signature, and it is why a method that looks only at
+    variance, such as principal component analysis (PCA), can miss what
+    matters.
+
+    Parameters
+    ----------
+    df : DataFrame
+        One row per observation.
+    readout : str
+        The output column to explain.
+    drivers : sequence of str, optional
+        The input columns. Left out, every numeric column except
+        ``readout``. Rows with a missing value are left out.
+    max_rows : int, default 20000
+        A larger frame is thinned to about this many rows by taking every
+        k-th row.
+
+    Returns
+    -------
+    Table
+        One row per direction, the most important first, six at most:
+
+        * ``direction``: its rank, 1 for the most sensitive;
+        * ``eigenvalue``: mean squared slope of the readout along it;
+        * ``sensitivity_share``: its eigenvalue as a share of the total;
+        * ``variance_share``: the share of the drivers' variance along it;
+        * ``name``: the drivers that weigh most in it, with their sign;
+        * ``loadings``: every driver with a weight of at least 0.2 in it.
+
+        The basis gives the number of drivers, the R² of the quadratic
+        approximation (how far to trust it), the rank (the number of
+        directions with an eigenvalue above 0.1 % of the largest) and the
+        participation ratio (PR). ``attrs`` holds ``rank``,
+        ``participation_ratio``, ``surrogate_r2``, ``sensitivity_spectrum``
+        (all eigenvalues of C), ``variance_spectrum`` (eigenvalues of the
+        drivers' covariance) and ``directions`` (the eigenvectors, one per
+        column).
+
+    Examples
+    --------
+    >>> import scelo as sc
+    >>> ws = sc.sample("workspace-demo")
+    >>> sc.active_subspace(ws, "annuity_60", ["mortality_trend", "cohort_effect", "smoking_index", "crude_rate"])
     """
     cols = list(drivers) if drivers is not None else [c for c in numeric_columns(df) if c != readout]
     d = df[cols + [readout]].apply(pd.to_numeric, errors="coerce").dropna()

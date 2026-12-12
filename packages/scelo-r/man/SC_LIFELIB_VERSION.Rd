@@ -15,6 +15,8 @@ SC_LIFELIB_VERSION
 SC_MODELX_VERSION
 }
 \description{
-The pair Scelo IDE bundles and verifies; \code{\link[=sc_lifelib_run]{sc_lifelib_run()}} warns when a
-different lifelib is installed.
+\code{SC_LIFELIB_VERSION} is the lifelib version Scelo is checked against and
+Scelo IDE bundles; \code{SC_MODELX_VERSION} is the modelx version that goes
+with it (modelx is the Python package lifelib's models are written on).
+\code{\link[=sc_lifelib_run]{sc_lifelib_run()}} warns when a different lifelib is installed.
 }

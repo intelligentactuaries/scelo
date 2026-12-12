@@ -15,37 +15,59 @@ sc_triangle(
 )
 }
 \arguments{
-\item{df}{A long claims data frame (or an existing triangle).}
+\item{df}{The claims file, a data frame with one row per amount. A triangle
+made by \code{sc_triangle()} or \code{\link[=sc_from_wide]{sc_from_wide()}} is returned unchanged.}
 
-\item{origin}{Origin-period column (inferred: origin, accident_year, ay, ...).}
+\item{origin}{Name of the column holding the origin period (accident,
+underwriting or policy year): a whole-number year, a date, or text that
+starts with a four-digit year. Left \code{NULL}, the first column named like
+\code{origin}, \code{origin_year}, \code{accident_year}, \code{ay}, \code{uw_year} or
+\code{underwriting_year} is used.}
 
-\item{dev}{Development-lag column (inferred: dev, lag, development_period, ...).}
+\item{dev}{Name of the column holding the development lag as a whole
+number of periods (0 = the origin period itself). Left \code{NULL}, the first
+column named like \code{development}, \code{dev}, \code{dev_period},
+\code{development_year}, \code{lag} or \code{delay} is used; if the file has none,
+\code{payment} is used instead.}
 
-\item{value}{Amount column (inferred: paid, incurred, amount, ...).}
+\item{value}{Name of the column holding the amount to sum. Left \code{NULL},
+the first column named like \code{paid}, \code{incurred}, \code{paid_amount}, \code{claims},
+\code{amount} or \code{loss} is used, in that order: a file with both \code{paid} and
+\code{incurred} gives a paid triangle unless you pass \code{value = "incurred"}.}
 
-\item{payment}{Calendar-period column used when there is no lag column.}
+\item{payment}{Name of the column holding the calendar period of the
+payment, for a file with no lag column: lag = payment period − origin
+period. Left \code{NULL}, columns named like \code{payment_year}, \code{calendar_year}
+or \code{paid_year} are tried.}
 
-\item{cumulative}{Return a cumulative (\code{TRUE}) or incremental triangle.}
+\item{cumulative}{\code{TRUE} (the default) returns a cumulative triangle (each
+cell is the total up to that lag); \code{FALSE} returns an incremental one
+(the amount in that lag alone).}
 
-\item{incremental_input}{Whether the input rows are incremental amounts.}
+\item{incremental_input}{\code{TRUE} (the default) when each row of the file is
+the amount for its own period (the usual transaction extract); \code{FALSE}
+when the file already holds cumulative figures per origin and lag.}
 }
 \value{
-A \code{scelo_table} triangle.
+A \code{scelo_table} triangle: one row per origin period (rownames),
+one column per development lag (\code{"0"}, \code{"1"}, ...). The notes say how
+many rows were summed, how many were skipped (unreadable origin, lag or
+amount, or a negative lag) and where the lag came from.
 }
 \description{
-Rows are summed per (origin, lag), the columns inferred by alias when not
-given. \code{dev} is an integer lag column; or give \code{payment} (a calendar
-period) and lag = payment − origin. Input rows are INCREMENTAL amounts by
-default and are accumulated along development (\code{cumulative = TRUE}); pass
-\code{incremental_input = FALSE} when the file already holds cumulative
-figures. Cells beyond the latest observed diagonal are \code{NA}; cells inside
-it with no claims are 0.
+Builds an origin × development triangle (a run-off triangle) from a long
+claims file, one row per payment or movement. Each row's amount is added
+into the cell for its origin period and its development lag (the number of
+periods from the origin to the payment). Rows are read as INCREMENTAL
+amounts by default and are accumulated along development. Cells after the
+latest observed diagonal are \code{NA}; cells inside it with no claims are 0.
+The engine works on development periods only: it never works development
+out from calendar dates.
 }
 \details{
 The result is a \code{scelo_table} with the origins as rownames and the
 development lags as column names (\code{"0"}, \code{"1"}, ...), carrying the
-attributes \code{scelo_triangle = TRUE} and \code{cumulative}. A triangle passed in
-is returned unchanged.
+attributes \code{scelo_triangle = TRUE} and \code{cumulative}.
 }
 \examples{
 tri <- sc_triangle(sc_sample("claims"))

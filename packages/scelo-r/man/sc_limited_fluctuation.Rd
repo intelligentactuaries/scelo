@@ -10,23 +10,34 @@ sc_limited_fluctuation(n, p = 0.9, k = 0.05, cv = NULL, partial = TRUE)
 sc_full_credibility(p = 0.9, k = 0.05, cv = NULL)
 }
 \arguments{
-\item{n}{Observed claim count.}
+\item{n}{Number of claims in the experience.}
 
-\item{p}{Probability.}
+\item{p}{Probability with which the result must fall within the tolerance.}
 
-\item{k}{Tolerance (relative).}
+\item{k}{Tolerance, as a fraction of the expected value (0.05 = within
+5 \%).}
 
-\item{cv}{Severity coefficient of variation (\code{NULL} for counts only).}
+\item{cv}{Coefficient of variation (standard deviation / mean) of the
+claim size, when total claim amounts are being made credible. Left
+\code{NULL}, the standard is for claim counts only.}
 
-\item{partial}{Return Z (\code{TRUE}) or the standard n0 (\code{FALSE}).}
+\item{partial}{\code{TRUE} (the default) returns the credibility factor Z for
+\code{n} claims. \code{FALSE} returns the full-credibility standard n0 (\code{n} is not
+used).}
 }
 \value{
-A number.
+A number: Z between 0 and 1, or the number of claims n0.
 }
 \description{
-Full-credibility standard n0 = (z / k)^2 * (1 + cv^2) claims for
-probability \code{p} within \code{k}; \code{Z = min(1, sqrt(n / n0))} when \code{partial}.
-\code{sc_full_credibility()} returns n0 itself.
+\code{sc_limited_fluctuation()} computes limited-fluctuation (classical)
+credibility: how much weight a claims experience of \code{n} claims deserves.
+The experience is fully credible when it has at least
+n0 = (z / k)^2 * (1 + cv^2) claims, where z is the standard normal
+quantile at (1 + p) / 2: enough for the observed result to be within k of
+its expected value, either way, with probability p. With fewer claims the
+credibility factor follows the square-root rule
+\code{Z = min(1, sqrt(n / n0))}. \code{sc_full_credibility()} returns the
+full-credibility standard n0 itself (about 1,082 claims at the defaults).
 }
 \examples{
 sc_full_credibility(0.9, 0.05)

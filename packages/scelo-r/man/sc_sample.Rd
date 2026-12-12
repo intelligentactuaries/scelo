@@ -7,16 +7,40 @@
 sc_sample(key = "claims", ...)
 }
 \arguments{
-\item{key}{One of \code{claims}, \code{climate}, \code{dirty}, \code{wmtr-scenarios},
-\code{lifelib-mp}, \code{workspace-demo}.}
+\item{key}{Which sample (letter case is ignored and \verb{_} may be written
+for \code{-}):
+\itemize{
+\item \code{"claims"} (the default): 79 rows of a general-insurance claims
+triangle (origin years 2018 to 2024): \code{policy_id}, \code{origin_year},
+\code{dev_period}, \code{line}, \code{state}, \code{age}, \code{sex}, \code{paid}, \code{incurred},
+\code{settled}. For reserving and pricing.
+\item \code{"climate"}: 30 daily records for one grid cell (Pretoria, January
+2024): 2-metre air temperature (\verb{t2m_*}) and precipitation (\verb{pr_*})
+from three climate reanalyses (ERA5, MERRA-2, JRA-3Q).
+\item \code{"dirty"}: a 53-row customer ledger with every common data problem
+(currency strings, percentages as text, placeholder ages, mixed
+booleans and date formats, broken encoding, stray spaces, missing
+markers, duplicate rows). For \code{\link[=sc_clean]{sc_clean()}}.
+\item \code{"wmtr-scenarios"}: 12 scenario rows for the W(M, T, R) survival
+forecast (\code{\link[=sc_wmtr]{sc_wmtr()}}; W is built from material, time and relational
+capital): the weights, shock level and horizon of each scenario.
+\item \code{"lifelib-mp"}: 100 in-force term-life model points shaped like
+lifelib's \code{basic_term_sample} (\code{age_at_entry}, \code{sex}, \code{sum_assured},
+\code{policy_term}, \code{duration_mth}, \code{premium_pp}). For \code{\link[=sc_basicterm]{sc_basicterm()}},
+\code{\link[=sc_scr_life]{sc_scr_life()}} and \code{\link[=sc_csm]{sc_csm()}}.
+\item \code{"workspace-demo"}: a 2,000-policy synthetic annuity book with three
+real drivers and ten nuisance columns. For the workspace diagnostics.
+}}
 
-\item{...}{Passed to \code{\link[=sc_load]{sc_load()}}.}
+\item{...}{Passed to \code{\link[=sc_load]{sc_load()}}, for example \code{rows = 20}.}
 }
 \value{
-A data frame.
+A data frame, with the sample's title in its \code{name} attribute.
+An unknown \code{key} is an error that lists the six samples.
 }
 \description{
-Load a bundled sample
+Loads one of the sample datasets that ship with the package, typed as
+\code{\link[=sc_load]{sc_load()}} types any file.
 }
 \examples{
 head(sc_sample("claims"))

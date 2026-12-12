@@ -7,16 +7,22 @@
 sc_find_column(columns, aliases)
 }
 \arguments{
-\item{columns}{Column names.}
+\item{columns}{The column names to search, for example \code{names(df)}.}
 
-\item{aliases}{Candidate spellings (first match wins), compared after
-lower-casing and stripping punctuation.}
+\item{aliases}{The spellings to look for, most preferred first, for
+example \code{SC_COLUMN_ALIASES$origin}.}
 }
 \value{
-The matching column name, or \code{NULL}.
+The matching column name exactly as it is written in \code{columns};
+\code{NULL} when nothing matches.
 }
 \description{
-Find a column by alias
+Finds the column that goes by one of several possible names, ignoring
+letter case, spaces and punctuation. Names are compared after
+lower-casing and dropping everything that is not a letter or a digit, so
+\code{"Accident Year"}, \code{"accident_year"} and \code{"AccidentYear"} are the same
+name. The aliases are tried in order and the first one that matches a
+column wins.
 }
 \examples{
 sc_find_column(c("Accident Year", "Paid"), SC_COLUMN_ALIASES$origin)

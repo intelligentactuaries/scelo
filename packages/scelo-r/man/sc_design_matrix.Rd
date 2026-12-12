@@ -13,29 +13,47 @@ sc_design_matrix(
 )
 }
 \arguments{
-\item{df}{A data frame.}
+\item{df}{A data frame; it must hold every column the formula names.}
 
-\item{formula}{A string or formula.}
+\item{formula}{\code{"response ~ term + term + ..."} as a string or a formula,
+for example \code{"claims ~ C(region) + age"}. A \code{1} among the terms is
+ignored (the intercept is always there).}
 
-\item{drop_first}{Drop the base level of each categorical (\code{TRUE}).}
+\item{drop_first}{Leave the base level of each categorical out of the
+matrix (\code{TRUE}, needed for a model with an intercept). \code{FALSE} keeps a
+column for every level.}
 
-\item{levels}{Named list of the dummy levels to build per categorical
-(used by \code{\link[=sc_predict]{sc_predict()}} to reproduce the training design).}
+\item{levels}{Named list \code{list(factor = levels)}: the exact dummy levels
+to build per categorical, in place of working them out from the data.
+\code{\link[=sc_predict]{sc_predict()}} uses it so new data is encoded like the training data.}
 
-\item{base}{Reference level of each categorical: \code{"frequent"} (the most
-common level, Scelo's default), \code{"first"} (alphabetical, as \code{\link[stats:glm]{stats::glm()}}
-and statsmodels) or a named list \code{list(factor = level)}.}
+\item{base}{Which level of each categorical is the base: \code{"frequent"},
+its most frequent level (ties broken alphabetically), Scelo's default,
+so every relativity reads "relative to the bulk of the book";
+\code{"first"}, its alphabetically first level, which is what \code{\link[stats:glm]{stats::glm()}}
+and statsmodels do; or a named list \code{list(factor = level)} naming the
+base of some factors (the factors not named take their most frequent
+level).}
 }
 \value{
-A list: \code{y}, \code{X} (numeric matrix), \code{terms}, \code{levels} (dummy levels
-per factor), \code{base_levels} (the reference level per factor).
+A list: \code{y} (the response as a numeric vector), \code{X} (the design
+matrix, \code{Intercept} first), \code{terms} (the term names in formula order,
+without \code{C()}), \code{levels} (per factor, the levels that got a column) and
+\code{base_levels} (per factor, the base level).
 }
 \description{
-Parse \code{y ~ a + C(b) + c} into the response, a design matrix with an
-\code{Intercept} column and the term names. \code{C()} marks a categorical (so do
-character, factor and logical columns): it is one-hot encoded with the
-most frequent level dropped as the base, columns named \code{b[level]}.
-Numeric terms enter linearly.
+Turns a formula such as \code{y ~ a + C(b) + c} into the response and the
+design matrix a generalised linear model (GLM) is fitted on.
+}
+\details{
+The left of \code{~} names the response column; the right lists the terms,
+joined by \code{+}. A numeric column enters as it is, one column of the
+matrix. A categorical, which is any term written \code{C(name)} and any
+character, factor or logical column, is one-hot encoded: one 0 / 1 column
+per level, named \code{name[level]}, with one level left out as the base that
+the others are measured against. An \code{Intercept} column of ones is always
+added. Interactions and transformations are not part of this formula
+subset: build such columns in the data frame first.
 }
 \examples{
 d <- sc_design_matrix(sc_sample("claims"), "paid ~ C(line) + age")

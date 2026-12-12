@@ -33,12 +33,17 @@
 
 #' Mulberry32: the swarm's seedable RNG
 #'
-#' The same seed gives the same stream as Scelo IDE and the swarm engine
-#' (`apps/swarm/src/shared/wmtr.ts`), bit for bit. The closure returns `n`
-#' uniforms in `[0, 1)` per call; the Monte Carlo consumes them one at a
-#' time in the engine's order.
-#' @param seed An integer seed (reduced modulo 2^32 like JavaScript's `>>> 0`).
-#' @return A function `rand(n = 1)` returning `n` draws and advancing the state.
+#' Makes the random number generator the forecast uses (Mulberry32), so a
+#' seed gives the same numbers here as in Scelo IDE and the swarm.
+#'
+#' Mulberry32 is a small, fast generator with a 32-bit state. The same seed
+#' gives the same stream as Scelo IDE and the swarm engine
+#' (`apps/swarm/src/shared/wmtr.ts`), bit for bit. It is exported so a
+#' simulation of your own can share the forecast's stream.
+#' @param seed Any integer; only its lowest 32 bits are used (it is reduced
+#'   modulo 2^32 like JavaScript's `>>> 0`).
+#' @return A function `rand(n = 1)`: each call returns the next `n` numbers
+#'   of the stream, uniform on `[0, 1)`, and advances the state.
 #' @examples
 #' r <- sc_mulberry32(42)
 #' r()      # 0.6011037519201636
@@ -132,10 +137,16 @@ sc_mulberry32 <- function(seed) {
 
 #' Shock environments
 #'
-#' Poisson rate, Normal severity and scope probabilities of the three shock
-#' environments (`mild`, `moderate`, `severe`), as in the engine.
-#' @format A named list of named lists (`lam`, `mu`, `sd`, `pLocal`,
-#'   `pRegional`, `pGlobal`, `pIdio`).
+#' The three shock environments of the W(M, T, R) forecast, `mild`,
+#' `moderate` and `severe`: how often shocks arrive and how hard they hit.
+#' @format A named list (`mild`, `moderate`, `severe`) of named lists:
+#'   `lam`, the expected number of shocks a year (the Poisson rate); `mu`
+#'   and `sd`, the mean and standard deviation of a shock's severity, the
+#'   fraction of the hit capital that is lost (Normal, clipped to 0.01 to
+#'   0.9); `pLocal`, `pRegional`, `pGlobal` and `pIdio`, the engine's
+#'   probabilities of a local, regional, global or idiosyncratic shock,
+#'   carried for the swarm's multi-community runs and not used by the
+#'   single-community forecast here.
 #' @export
 SC_SHOCK_PARAMS <- list(
   mild = list(lam = 0.10, mu = 0.08, sd = 0.04, pLocal = 0.35, pRegional = 0.10, pGlobal = 0.02, pIdio = 0.53),
@@ -177,6 +188,11 @@ SC_SHOCK_PARAMS <- list(
 
 #' The parameters a council intervention may shift
 #'
+#' The names [sc_apply_intervention()] accepts as `param`: the weights of
+#' the three capitals (`alphaM`, `alphaT`, `alphaR`), the weights inside
+#' relational capital (`wF`, `wRel`, `wS`), the shares of time
+#' (`pProduction`, `pFamily`, `pReligion`, `pSpatial`, `pLeisure`), the
+#' starting levels (`initFamily`, `initReligion`) and `shock`.
 #' @format A character vector.
 #' @export
 SC_INTERVENTION_PARAMS <- c("alphaM", "alphaT", "alphaR", "wF", "wRel", "wS", "pProduction", "pFamily", "pReligion", "pSpatial", "pLeisure",
@@ -187,23 +203,50 @@ SC_INTERVENTION_PARAMS <- c("alphaM", "alphaT", "alphaR", "wF", "wRel", "wS", "p
 
 #' WMTR forecast parameters
 #'
-#' Single-community forecast parameters (`DEFAULT_WMTR_SINGLE_PARAMS` in
-#' the engine). Every argument has the engine's default; `thresholds` may
-#' carry the four outcome thresholds as one list (the shape the swarm's
+#' Holds every setting of one W(M, T, R) forecast: the weights of the three
+#' capitals, how time is spent, the shock environment, the outcome
+#' thresholds and the size of the simulation.
+#'
+#' W is wealth in the widest sense; M is material capital, T is time and R
+#' is relational capital. Every argument has the engine's default
+#' (`DEFAULT_WMTR_SINGLE_PARAMS`), so `sc_wmtr_params()` gives them all and
+#' `sc_wmtr_params(shock = "severe")` changes one. `thresholds` may carry
+#' the four outcome thresholds as one list (the shape the swarm's
 #' `/api/wmtr` config uses).
-#' @param population Residents (informational).
-#' @param sqftPerResident Floor space per resident, the spatial input to R.
-#' @param alphaM,alphaT,alphaR Cobb-Douglas exponents of material, time and relational capital (normalised to sum to 1 when run).
-#' @param wF,wRel,wS Weights of family, religion and space inside R.
-#' @param pProduction,pFamily,pReligion,pSpatial,pLeisure Time allocation (normalised to sum to 1 when run).
-#' @param initFamily,initReligion Initial family and religion capital in `[0, 1]`.
-#' @param shock `"mild"`, `"moderate"` or `"severe"` (see [SC_SHOCK_PARAMS]).
-#' @param collapse,recovery,growth,stability Outcome thresholds: collapsed below `collapse * W0` for `recovery` consecutive years; grew above `1 + growth`; declined below `1 - stability`.
+#' @param population Number of residents. Informational: the forecast does
+#'   not use it.
+#' @param sqftPerResident Living space per resident, in square feet. It
+#'   feeds the spatial part of R, which is highest around 250 and falls away
+#'   below 100 and above 400.
+#' @param alphaM,alphaT,alphaR The weights (Cobb-Douglas exponents) of
+#'   material capital, time and relational capital in
+#'   W = M^alphaM * T^alphaT * R^alphaR. They are rescaled to sum to 1 when
+#'   the forecast runs.
+#' @param wF,wRel,wS The weights of family, religion and living space inside
+#'   R. They are rescaled to sum to 1.
+#' @param pProduction,pFamily,pReligion,pSpatial,pLeisure How time is shared
+#'   out between production, family, religion, the home and leisure. They
+#'   are rescaled to sum to 1. T is the production share plus 0.3 of the
+#'   leisure share; time given to family and religion builds those two parts
+#'   of R.
+#' @param initFamily,initReligion The starting levels of family capital and
+#'   religious capital, each between 0 and 1.
+#' @param shock The shock environment: `"mild"`, `"moderate"` or `"severe"`
+#'   (how often shocks arrive and how hard they hit; see [SC_SHOCK_PARAMS]).
+#' @param collapse,recovery,growth,stability The outcome thresholds. A path
+#'   has collapsed when W stays below `collapse` times its starting value
+#'   for `recovery` years in a row; it grew when it ends more than `growth`
+#'   (a fraction, 0.2 is 20\%) above its starting W; it declined when it
+#'   ends more than `stability` below it; between the two it stabilized.
 #' @param horizon Years simulated.
-#' @param nPaths Monte Carlo paths.
-#' @param seed Mulberry32 seed.
-#' @param thresholds Optional list with `collapse`, `recovery`, `growth`, `stability` (overrides the four scalars).
-#' @return A list of class `scelo_wmtr_params`.
+#' @param nPaths Number of simulated (Monte Carlo) paths.
+#' @param seed Seed of the random number generator (Mulberry32); the same
+#'   seed gives the same forecast.
+#' @param thresholds Optional list with any of `collapse`, `recovery`,
+#'   `growth`, `stability`; its entries override the four arguments of the
+#'   same names.
+#' @return A list of class `scelo_wmtr_params` with one element per
+#'   parameter above (not `thresholds`).
 #' @examples
 #' sc_wmtr_params(shock = "severe", horizon = 10)
 #' @export
@@ -311,11 +354,23 @@ print.scelo_wmtr_params <- function(x, ...) {
 
 #' Classify a wealth path
 #'
-#' Outcome of a wealth path: `collapsed` (below `collapse * w0` for
-#' `recovery` consecutive years), `grew`, `declined` or `stabilized`.
-#' @param w_hist Wealth by year, year 0 first.
-#' @param w0 Initial wealth.
-#' @param collapse,recovery,growth,stability Thresholds (see [sc_wmtr_params()]).
+#' Labels one wealth path with its outcome: collapsed, grew, declined or
+#' stabilized.
+#'
+#' The tests are applied in this order: `"collapsed"` when wealth stayed
+#' below `collapse * w0` for `recovery` years in a row at any point of the
+#' path; `"grew"` when the last value is above `w0 * (1 + growth)`;
+#' `"declined"` when the last value is below `w0 * (1 - stability)`;
+#' `"stabilized"` otherwise.
+#' @param w_hist Wealth W by year, year 0 first.
+#' @param w0 The starting wealth the path is compared with.
+#' @param collapse The collapse level as a fraction of `w0`.
+#' @param recovery Consecutive years below the collapse level that make a
+#'   collapse.
+#' @param growth The rise over `w0`, as a fraction, beyond which the path
+#'   grew.
+#' @param stability The fall below `w0`, as a fraction, beyond which the
+#'   path declined.
 #' @return One of `"collapsed"`, `"grew"`, `"declined"`, `"stabilized"`.
 #' @examples
 #' sc_classify(c(1, 1.3), 1)
@@ -413,15 +468,33 @@ sc_classify <- function(w_hist, w0, collapse = 0.3, recovery = 5, growth = 0.2, 
 
 #' Run the WMTR Monte Carlo
 #'
-#' Run the forecast for explicit parameters (see [sc_wmtr()] for the
-#' convenient form). The result holds the paths, the year-by-year table,
-#' the outcome fractions, the dominant outcome and the driver decomposition.
-#' @param params A `scelo_wmtr_params` (or a plain list of the same fields).
-#' @return A list of class `scelo_wmtr`: `params`, `paths` (one list per
-#'   path with `w`, `m`, `t`, `r`, `surv`, `outcome`), `table` (a
-#'   `scelo_table`: `year`, `mean_W`, `p10_W`, `p25_W`, `p75_W`, `p90_W`,
-#'   `survival`, `mean_M`, `mean_T`, `mean_R`), `outcome_fractions`,
-#'   `dominant`, `w0`, `drivers`, `survival` (at the horizon).
+#' Runs the W(M, T, R) survival forecast for a full set of parameters and
+#' summarises the simulated paths.
+#'
+#' [sc_wmtr()] is the convenient form (scenario text, a data row, or
+#' parameters by name); this is the engine it calls. Each of `nPaths` paths
+#' starts from the same position and is carried forward one year at a time
+#' for `horizon` years: material capital grows with the time put into
+#' production and drains a little, shocks arrive at random and cut material
+#' capital, productive time, family or religious capital, and wealth
+#' W = M^alphaM * T^alphaT * R^alphaR is recomputed. A yearly hazard of
+#' 0.02 * (W / W0)^-2 accumulates into the survival probability, so survival
+#' falls faster the further wealth drops below where it started.
+#' @param params A `scelo_wmtr_params` from [sc_wmtr_params()] (or a plain
+#'   list of the same fields).
+#' @return A list of class `scelo_wmtr`: `params` (the parameters used);
+#'   `paths` (one list per simulated path with `w`, `m`, `t`, `r`, wealth
+#'   and the three capitals by year, `surv`, the survival probability by
+#'   year, and `outcome`); `table`, a `scelo_table` with one row per year:
+#'   `year`, `mean_W`, `p10_W`, `p25_W`, `p75_W`, `p90_W` (the mean and the
+#'   10th, 25th, 75th and 90th percentiles of wealth across paths),
+#'   `survival` (mean probability of having survived to that year),
+#'   `mean_M`, `mean_T`, `mean_R` (the mean of each capital);
+#'   `outcome_fractions` (the share of paths that grew, stabilized, declined
+#'   and collapsed); `dominant` (the most common outcome); `w0` (wealth at
+#'   year 0); `drivers` (see [sc_driver_contributions()]); `survival` (the
+#'   survival probability at the horizon). The table's notes say the same in
+#'   words.
 #' @examples
 #' r <- sc_run_wmtr(sc_wmtr_params(nPaths = 20, horizon = 10))
 #' r$outcome_fractions
@@ -489,13 +562,22 @@ print.scelo_wmtr <- function(x, ...) {
 
 #' Driver decomposition of a WMTR result
 #'
-#' Exact decomposition ln W_T - ln W_0 = aM * dln M + aT * dln T + aR * dln R,
-#' averaged over paths; `sc_dominant_driver()` names the largest in
-#' absolute value.
-#' @param r A `scelo_wmtr` result.
-#' @param up_to Year to decompose to (the horizon by default).
-#' @return A list `M`, `T`, `R`, `net` (`sc_driver_contributions`) or one of
-#'   `"M"`, `"T"`, `"R"` (`sc_dominant_driver`).
+#' Splits the change in wealth over a forecast into the parts due to
+#' material capital (M), time (T) and relational capital (R);
+#' `sc_dominant_driver()` names the capital that moved wealth the most.
+#'
+#' Because W = M^aM * T^aT * R^aR, the change in its logarithm splits
+#' exactly: ln W_T - ln W_0 = aM * dln M + aT * dln T + aR * dln R. Each
+#' term is worked out per path and averaged over the paths. A negative
+#' figure means that capital pulled wealth down.
+#' @param r A `scelo_wmtr` result from [sc_wmtr()] or [sc_run_wmtr()].
+#' @param up_to The year to measure the change up to. `NULL`: the horizon.
+#' @return `sc_driver_contributions()`: a list with `M`, `T` and `R` (each
+#'   capital's contribution to the mean change in ln W) and `net` (the mean
+#'   change in ln W itself, which the three add up to).
+#'   `sc_dominant_driver()`: `"M"`, `"T"` or `"R"`, the capital whose
+#'   contribution is largest in absolute size, whether it pushed wealth up
+#'   or down.
 #' @examples
 #' r <- sc_run_wmtr(sc_wmtr_params(nPaths = 20, horizon = 10))
 #' sc_driver_contributions(r)
@@ -571,12 +653,39 @@ sc_dominant_driver <- function(r) {
 
 #' Derive WMTR parameters from scenario text
 #'
-#' The IDE's forecast-family heuristic: shock severity, domain alpha
-#' presets, horizon and a scenario-specific seed from the text (word-bounded
-#' cue matching; FNV-1a hash modulo 9999 for the seed).
-#' @param scenario Free text describing the entity and its situation.
-#' @param ... Parameter overrides by engine name (`alphaM`) or column name (`alpha_m`).
-#' @return A `scelo_wmtr_params`.
+#' Reads a scenario written in plain words and sets the forecast parameters
+#' from the cue words it contains.
+#'
+#' This is the fixed rule the IDE's forecast uses; no language model is
+#' involved, so the same sentence always gives the same parameters. Cues are
+#' matched as whole words, any case (a trailing `*` below means "words
+#' starting with"):
+#'
+#' * shock environment: `"severe"` on `catastroph*`, war, warfare, pandemic,
+#'   famine, `collapse*`, severe, crisis, crises, depression, shock,
+#'   downgrade, cliff; `"mild"` on mild, calm, stable, benign, orderly,
+#'   normal; otherwise `"moderate"`;
+#' * capital weights (alphaM, alphaT, alphaR), first match wins: pension,
+#'   scheme, sponsor, covenant, db plan, annuity book give (0.35, 0.25,
+#'   0.40); life book, life insurance, term life, ifrs 17, csm, solvency ii
+#'   give (0.50, 0.20, 0.30); `reserv*`, ibnr, triangle, chain ladder,
+#'   bornhuetter give (0.55, 0.30, 0.15); rural, village, subsistence,
+#'   agrarian, farming give (0.30, 0.30, 0.40) with relational weights (0.5,
+#'   0.3, 0.2) and 800 square feet per resident; urban, city, cities,
+#'   `metropol*`, downtown give (0.50, 0.30, 0.20) and 220 square feet per
+#'   resident;
+#' * horizon: 60 years on century, long-term, multi-generational; 10 on next
+#'   year, short term, immediate; otherwise 30;
+#' * seed: a hash of the text (FNV-1a, modulo 9999), so each scenario has
+#'   its own repeatable random stream; 200 paths.
+#' @param scenario The scenario in words, for example
+#'   `"rural village under a severe drought"`.
+#' @param ... Any parameter set by hand, which wins over the text: an
+#'   argument of [sc_wmtr_params()] (`alphaM`, `shock`, `horizon`, `nPaths`,
+#'   `seed`, ...) under its own name, any case, or under its column name
+#'   (`alpha_m`, `n_paths`, `init_family`, ...). An unknown name is an
+#'   error.
+#' @return A `scelo_wmtr_params`, ready for [sc_run_wmtr()].
 #' @examples
 #' sc_derive_config("rural village facing a severe drought")
 #' @export
@@ -617,20 +726,42 @@ sc_derive_config <- function(scenario, ...) {
 
 #' WMTR survival forecast
 #'
-#' Forecast an entity's survival: `sc_wmtr("pension scheme, sponsor covenant
-#' weakening")`, `sc_wmtr(df)` (a scenario row, e.g. from
-#' `sc_sample("wmtr-scenarios")`), `sc_wmtr(shock = "severe", horizon = 50)`.
+#' Forecasts whether a community or an entity survives, by simulating its
+#' wealth W(M, T, R) year by year under random shocks.
 #'
-#' Returns a result whose table is the year-by-year mean / p10 / p25 / p75 /
-#' p90 wealth, survival and the M, T, R means; outcome fractions, the
-#' dominant outcome and the driver decomposition sit in the notes, in the
-#' result and as attributes of the table. Parameters may be given by engine
-#' name (`alphaM`) or column name (`alpha_m`).
-#' @param scenario Scenario text, a data frame (first row read as a scenario
-#'   row), a named list (one row), a `scelo_wmtr_params`, or `NULL` (the
-#'   defaults plus `...`).
-#' @param ... Parameter overrides (see [sc_wmtr_params()]).
-#' @return A `scelo_wmtr` (see [sc_run_wmtr()]).
+#' W is wealth in the widest sense, built from material capital M, time T
+#' and relational capital R (family, religion, living space):
+#' W = M^alphaM * T^alphaT * R^alphaR. Many paths are simulated (Monte
+#' Carlo); on each, shocks arrive at random and cut one of the capitals, and
+#' the further W falls below where it started the higher the yearly chance
+#' of failure. The result says how wealth and the survival probability
+#' develop, what share of paths grew, stabilized, declined or collapsed, and
+#' which capital drove the change. It runs on this machine and needs no
+#' server.
+#'
+#' Three ways to say what to forecast: in words,
+#' `sc_wmtr("pension scheme, sponsor covenant weakening")`; as a row of
+#' parameters, `sc_wmtr(sc_sample("wmtr-scenarios"))`; or by name,
+#' `sc_wmtr(shock = "severe", horizon = 50)`.
+#' @param scenario What to forecast. Text: the parameters are set from its
+#'   cue words (see [sc_derive_config()] for the list) and the seed from a
+#'   hash of the text. A data frame (its first row is used) or a named list
+#'   (one row): the parameters are read from the columns `alpha_m`,
+#'   `alpha_t`, `alpha_r`, `w_f`, `w_rel`, `w_s`, `p_production`,
+#'   `p_family`, `p_religion`, `p_spatial`, `p_leisure`, `init_family`,
+#'   `init_religion`, `population`, `sqft_per_resident`, `horizon`,
+#'   `n_paths`, `shock` and `seed`, as many as are there; the rest keep
+#'   their defaults. A `scelo_wmtr_params`: used as it is. `NULL`: the
+#'   defaults.
+#' @param ... Any parameter set by hand, on top of the above: an argument of
+#'   [sc_wmtr_params()] under its own name (`alphaM`, `nPaths`) or its
+#'   column name (`alpha_m`, `n_paths`). `shock` takes `"mild"`,
+#'   `"moderate"` or `"severe"`.
+#' @return A `scelo_wmtr` (see [sc_run_wmtr()] for its elements): `table`
+#'   has one row per year with the mean and percentiles of wealth, the
+#'   survival probability and the mean of each capital; `outcome_fractions`,
+#'   `dominant`, `drivers` and `survival` summarise the paths. The same
+#'   figures are in the table's notes and attributes.
 #' @examples
 #' r <- sc_wmtr("rural village facing a severe drought", nPaths = 20)
 #' r$dominant
@@ -661,13 +792,26 @@ sc_wmtr <- function(scenario = NULL, ...) {
 
 #' Apply a council intervention to WMTR parameters
 #'
-#' Shift one parameter by 0.07 (`small`) or 0.20 (`large`) within `[0, 1]`,
-#' or step the shock environment one level up or down.
-#' @param params A `scelo_wmtr_params`.
-#' @param param One of [SC_INTERVENTION_PARAMS].
-#' @param direction `"increase"` or `"decrease"`.
-#' @param magnitude `"small"` or `"large"`.
-#' @return The modified `scelo_wmtr_params`.
+#' Changes one forecast parameter by a fixed step, the way a council
+#' intervention does, and returns the new parameters for a what-if run.
+#'
+#' A numeric parameter moves up or down by 0.07 (small) or 0.20 (large) and
+#' is kept between 0 and 1. The shock environment moves one level along
+#' mild, moderate, severe.
+#' @param params A `scelo_wmtr_params` to start from (or a plain list of the
+#'   same fields). It is not changed; a copy is returned.
+#' @param param The parameter to shift, one of [SC_INTERVENTION_PARAMS]:
+#'   `alphaM`, `alphaT`, `alphaR` (weights of the three capitals), `wF`,
+#'   `wRel`, `wS` (weights of family, religion and space inside R),
+#'   `pProduction`, `pFamily`, `pReligion`, `pSpatial`, `pLeisure` (shares
+#'   of time), `initFamily`, `initReligion` (starting levels) or `shock`
+#'   (the shock environment).
+#' @param direction `"increase"` raises the parameter (or moves `shock`
+#'   towards severe); any other value, written `"decrease"`, lowers it (or
+#'   moves `shock` towards mild).
+#' @param magnitude `"small"` is a step of 0.07; any other value, written
+#'   `"large"`, a step of 0.20. Not used for `shock`.
+#' @return A copy of `params` with the one parameter changed.
 #' @examples
 #' sc_apply_intervention(sc_wmtr_params(), "pFamily", "increase", "large")$pFamily
 #' @export
@@ -690,12 +834,25 @@ sc_apply_intervention <- function(params, param, direction = "increase", magnitu
 
 #' Shock sensitivity of a WMTR forecast
 #'
-#' The same forecast under mild / moderate / severe shocks, outcome mix and
-#' survival side by side.
-#' @param scenario Scenario text, a `scelo_wmtr_params`, or `NULL` (defaults plus `...`).
-#' @param ... Parameter overrides.
-#' @return A `scelo_table` with `shock`, `grew`, `stabilized`, `declined`,
-#'   `collapsed`, `survival`, `W/W0`.
+#' Runs the same forecast under mild, moderate and severe shocks and sets
+#' the three results side by side.
+#'
+#' It answers "how much does the outcome depend on how rough the environment
+#' is": everything is held fixed (including the seed) except the shock
+#' environment.
+#' @param scenario The forecast to stress: scenario text (parameters from
+#'   its cue words, as in [sc_wmtr()]), a `scelo_wmtr_params`, or `NULL` for
+#'   the defaults. Its own shock setting is replaced by each of the three in
+#'   turn.
+#' @param ... Parameters set by hand, as in [sc_wmtr()] (`horizon = 50`,
+#'   `nPaths = 500`). They are not applied when `scenario` is a
+#'   `scelo_wmtr_params`: change that object instead.
+#' @return A `scelo_table` with three rows, `shock` = mild, moderate,
+#'   severe: `grew`, `stabilized`, `declined`, `collapsed` (share of paths
+#'   with each outcome), `survival` (survival probability at the horizon)
+#'   and `W/W0` (mean wealth at the horizon over starting wealth). The note
+#'   gives the collapse share under severe shocks minus that under mild
+#'   shocks.
 #' @examples
 #' sc_sensitivity(nPaths = 20, horizon = 10)
 #' @export

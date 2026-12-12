@@ -60,7 +60,11 @@ def test_ae_and_model_points():
     assert list(a["age band"]) == ["60–64", "65–69", "total"]
     assert abs(a["actual deaths"].iloc[-1] - 30) < 1e-9
     mp = sc.model_points(sc.sample("lifelib-mp"))
-    assert mp["policy_count"].sum() == 100 and abs(mp["sum_assured"].sum() - sc.sample("lifelib-mp")["sum_assured"].sum()) < 1e-6
+    assert mp["policy_count"].sum() == 100 and abs((mp["policy_count"] * mp["sum_assured"]).sum() - sc.sample("lifelib-mp")["sum_assured"].sum()) < 1e-6
+    # grouped model points project to the same claims as the policies they stand for (sum_assured is per policy)
+    pol = pd.DataFrame({"age_at_entry": [40] * 10, "policy_term": [20] * 10, "sum_assured": [100_000.0] * 10, "premium_pp": [20.0] * 10})
+    one, grouped = sc.basicterm(pol), sc.basicterm(sc.model_points(pol))
+    assert abs(one["claims"].sum() - grouped["claims"].sum()) < 1e-6 and abs(one["premiums"].sum() - grouped["premiums"].sum()) < 1e-6
 
 
 def test_survival_helpers():

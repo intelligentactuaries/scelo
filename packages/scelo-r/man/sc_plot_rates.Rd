@@ -15,26 +15,32 @@ sc_plot_rates(
 )
 }
 \arguments{
-\item{df}{A data frame.}
+\item{df}{A data frame with one row per policy, claim or other unit.}
 
-\item{by}{Group column.}
+\item{by}{The column to group by.}
 
-\item{event}{0/1 (or count) column.}
+\item{event}{The event column: 0 / 1 (or \code{TRUE} / \code{FALSE}) for whether it
+happened, or a count.}
 
-\item{exposure}{Optional exposure column (rate per unit of exposure).}
+\item{exposure}{A column of exposure (policy-years, say). The rate is
+then per unit of exposure. \code{NULL}: the rate is per row.}
 
-\item{title}{Chart title.}
+\item{title}{The chart title. \code{NULL}: "\if{html}{\out{<event>}} rate by \if{html}{\out{<by>}}".}
 
-\item{ci}{Draw the interval.}
+\item{ci}{\code{TRUE} (the default) draws the 95\% interval.}
 
-\item{min_n}{Drop groups with fewer rows.}
+\item{min_n}{Leave out groups with fewer rows than this.}
 }
 \value{
-The summary table, invisibly.
+The summary table (group, events, exposure, n, rate), invisibly.
 }
 \description{
-Lapse rate by country, by MBTI ...: sorted bars in one hue with a 95 \%
-Poisson interval and n in the label; the overall rate as a reference line.
+Draws how often an event happens in each group, for example the lapse
+rate by province, with a 95\% interval on every bar. The rate of a group
+is its events divided by its exposure (or by its number of rows when no
+exposure is given). The interval treats the events as Poisson counts. A
+vertical line marks the rate of all groups together, and each label
+carries the group's row count.
 }
 \examples{
 d <- sc_sample("claims"); d$settled <- d$settled == "yes"

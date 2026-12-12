@@ -29,22 +29,39 @@
 
 #' Design matrix for the Scelo formula subset
 #'
-#' Parse `y ~ a + C(b) + c` into the response, a design matrix with an
-#' `Intercept` column and the term names. `C()` marks a categorical (so do
-#' character, factor and logical columns): it is one-hot encoded with the
-#' most frequent level dropped as the base, columns named `b[level]`.
-#' Numeric terms enter linearly.
+#' Turns a formula such as `y ~ a + C(b) + c` into the response and the
+#' design matrix a generalised linear model (GLM) is fitted on.
 #'
-#' @param df A data frame.
-#' @param formula A string or formula.
-#' @param drop_first Drop the base level of each categorical (`TRUE`).
-#' @param base Reference level of each categorical: `"frequent"` (the most
-#'   common level, Scelo's default), `"first"` (alphabetical, as [stats::glm()]
-#'   and statsmodels) or a named list `list(factor = level)`.
-#' @param levels Named list of the dummy levels to build per categorical
-#'   (used by [sc_predict()] to reproduce the training design).
-#' @return A list: `y`, `X` (numeric matrix), `terms`, `levels` (dummy levels
-#'   per factor), `base_levels` (the reference level per factor).
+#' The left of `~` names the response column; the right lists the terms,
+#' joined by `+`. A numeric column enters as it is, one column of the
+#' matrix. A categorical, which is any term written `C(name)` and any
+#' character, factor or logical column, is one-hot encoded: one 0 / 1 column
+#' per level, named `name[level]`, with one level left out as the base that
+#' the others are measured against. An `Intercept` column of ones is always
+#' added. Interactions and transformations are not part of this formula
+#' subset: build such columns in the data frame first.
+#'
+#' @param df A data frame; it must hold every column the formula names.
+#' @param formula `"response ~ term + term + ..."` as a string or a formula,
+#'   for example `"claims ~ C(region) + age"`. A `1` among the terms is
+#'   ignored (the intercept is always there).
+#' @param drop_first Leave the base level of each categorical out of the
+#'   matrix (`TRUE`, needed for a model with an intercept). `FALSE` keeps a
+#'   column for every level.
+#' @param base Which level of each categorical is the base: `"frequent"`,
+#'   its most frequent level (ties broken alphabetically), Scelo's default,
+#'   so every relativity reads "relative to the bulk of the book";
+#'   `"first"`, its alphabetically first level, which is what [stats::glm()]
+#'   and statsmodels do; or a named list `list(factor = level)` naming the
+#'   base of some factors (the factors not named take their most frequent
+#'   level).
+#' @param levels Named list `list(factor = levels)`: the exact dummy levels
+#'   to build per categorical, in place of working them out from the data.
+#'   [sc_predict()] uses it so new data is encoded like the training data.
+#' @return A list: `y` (the response as a numeric vector), `X` (the design
+#'   matrix, `Intercept` first), `terms` (the term names in formula order,
+#'   without `C()`), `levels` (per factor, the levels that got a column) and
+#'   `base_levels` (per factor, the base level).
 #' @examples
 #' d <- sc_design_matrix(sc_sample("claims"), "paid ~ C(line) + age")
 #' colnames(d$X)
@@ -115,27 +132,66 @@ sc_design_matrix <- function(df, formula, drop_first = TRUE, levels = NULL, base
 
 #' Fit a pricing GLM
 #'
+#' Fits a generalised linear model (GLM), the standard pricing model:
 #' `sc_glm(df, "claims ~ C(region) + age", "poisson", offset = "exposure")`.
-#' Families: poisson, gamma, gaussian, binomial, tweedie (`power`),
-#' inverse_gaussian; default links log / log / identity / logit / log / log.
-#' `offset` is a column entering as log(offset) (exposure); `weights` prior
-#' weights. Rows with a missing response or term, a non-positive offset (or,
-#' for gamma / inverse_gaussian, a non-positive response) are dropped.
 #'
-#' @param df A data frame.
-#' @param formula `y ~ a + C(b) + c` (string or formula): `C()` marks a
-#'   categorical whose base level is its most frequent level.
-#' @param family poisson / gamma / gaussian / binomial / tweedie / inverse_gaussian.
-#' @param offset Exposure column (enters as log(offset)).
-#' @param weights Prior-weight column.
-#' @param link Link override: log / identity / logit.
-#' @param power Tweedie variance power (needs the statmod package).
-#' @param base Reference level of each categorical: `"frequent"` (most common,
-#'   the default), `"first"` (alphabetical, as [stats::glm()]) or a named list.
-#' @return A `scelo_glm`: `family`, `link`, `formula`, `coef` (a
-#'   `scelo_table` of term / estimate / std_err / z / p_value / exp),
-#'   `params`, `cov`, `deviance`, `null_deviance`, `aic`, `n`, `df_resid`,
-#'   `dispersion`, `fitted`, `engine`, `terms`, `levels`.
+#' A GLM explains a response (claim counts, claim amounts, a yes / no
+#' outcome) by rating factors. With the default log link the effects
+#' multiply, so each coefficient turns into a relativity
+#' ([sc_relativities()]). The result prints as a summary line and a
+#' coefficient table. The fit is [stats::glm.fit()] on the design matrix
+#' from [sc_design_matrix()].
+#'
+#' Rows are left out of the fit when the response or any term is missing,
+#' when the offset is missing or not positive, when the weight is missing,
+#' and, for the gamma and inverse_gaussian families, when the response is
+#' not positive.
+#'
+#' @param df A data frame with one row per policy, per claim, or per cell of
+#'   grouped data.
+#' @param formula `"response ~ term + term + ..."` (a string or a formula).
+#'   Write `C(name)` for a categorical factor; character, factor and logical
+#'   columns are treated as categorical anyway; numeric columns enter
+#'   linearly. No interactions or transformations: build those columns
+#'   first.
+#' @param family The distribution of the response, any case: `"poisson"`
+#'   (counts, such as the number of claims; log link); `"gamma"` (positive
+#'   amounts, such as claim severity; log link); `"gaussian"` (an ordinary
+#'   linear regression; identity link); `"binomial"` (a 0 / 1 outcome or a
+#'   proportion, such as lapse; logit link); `"tweedie"` (amounts with many
+#'   exact zeros, such as pure premium; log link; set `power`; needs the
+#'   statmod package); `"inverse_gaussian"` (positive amounts with a heavier
+#'   tail than gamma; log link).
+#' @param offset Column holding the exposure of each row (policy years, sum
+#'   insured). It enters as log(offset) with its coefficient fixed at 1, so
+#'   a count model becomes a model of the claim rate per unit of exposure.
+#' @param weights Column of prior weights, for example the number of claims
+#'   behind an average severity.
+#' @param link The link function, to override the family's own: `"log"`
+#'   (effects multiply), `"identity"` (effects add) or `"logit"` (effects
+#'   multiply the odds). The tweedie family takes `"log"` or `"identity"`.
+#' @param power Variance power of the tweedie family: the variance is the
+#'   mean to this power. Between 1 and 2 is the compound Poisson-gamma used
+#'   for pure premium. Not used by the other families.
+#' @param base The base level of each categorical, the one with relativity
+#'   1: `"frequent"` (its most frequent level, the default), `"first"` (its
+#'   alphabetically first level, as [stats::glm()] chooses) or a named list
+#'   `list(factor = level)` (factors it does not name take their most
+#'   frequent level).
+#' @return A `scelo_glm`, a list with: `family`, `link`, `formula`; `coef`,
+#'   a `scelo_table` with one row per coefficient (`term`, `estimate`,
+#'   `std_err` the standard error, `z` = estimate / standard error,
+#'   `p_value` two-sided, and with a log link `exp`, the multiplicative
+#'   effect) whose notes give the number of rows, the deviance, the
+#'   dispersion and the Akaike information criterion (AIC); `params` (the
+#'   coefficients) and `cov` (their covariance matrix); `deviance` and
+#'   `null_deviance` (of the model and of the intercept-only model); `aic`
+#'   (`NA` for tweedie and inverse_gaussian); `n` (rows used); `df_resid`
+#'   (rows minus coefficients); `dispersion` (fixed at 1 for poisson and
+#'   binomial); `fitted` (the fitted mean of each row used); `engine`;
+#'   `offset_col`, `weights_col`; `terms`; `power`; `levels` and
+#'   `base_levels` (per factor, the levels with a coefficient and the base
+#'   level); `base`; `iterations`.
 #' @examples
 #' claims <- sc_sample("claims")
 #' m <- sc_glm(claims, "paid ~ C(line) + age", "gamma")
@@ -232,13 +288,24 @@ summary.scelo_glm <- function(object, ...) object$coef
 
 #' Predict from a Scelo GLM
 #'
-#' Predicted means for new data. The offset is the model's offset column by
-#' default; pass another column name or a vector of exposures.
+#' Predicts the mean response for new rows from a fitted model's
+#' coefficients.
+#'
+#' The new rows are encoded like the training data (a categorical level the
+#' model never saw gets the base level's effect), multiplied by the
+#' coefficients, the offset is added and the link is inverted.
+#' `predict(model, newdata)` does the same.
 #'
 #' @param model A `scelo_glm` from [sc_glm()].
-#' @param df New data (the response column need not be present).
-#' @param offset Offset column name, or a numeric vector of exposures.
-#' @return A numeric vector of predicted means.
+#' @param df The new rows. It needs the columns on the right of the formula
+#'   (and the offset column, when the model has one); the response column
+#'   need not be there.
+#' @param offset The exposure of each new row: a column name, or a numeric
+#'   vector of the values themselves. It enters as log(offset). `NULL`: the
+#'   column the model was fitted with is used.
+#' @return A numeric vector: the predicted mean of each row, on the scale of
+#'   the response (expected claims for the row's exposure, expected amount,
+#'   ...).
 #' @examples
 #' claims <- sc_sample("claims")
 #' m <- sc_glm(claims, "paid ~ C(line) + age", "gamma")
@@ -268,16 +335,29 @@ predict.scelo_glm <- function(object, newdata, offset = NULL, ...) sc_predict(ob
 
 #' Rating relativities from a log-link GLM
 #'
-#' exp(beta) per categorical level (base = 1) and per unit of each numeric
-#' term; the base rate exp(intercept) is in the basis and the `base_rate`
-#' attribute. `sc_rate_table()` is the wide view: one column per factor,
-#' relativity per level.
+#' Turns a fitted model's coefficients into rating relativities: the factor
+#' by which each level multiplies the base rate.
 #'
-#' @param model A `scelo_glm` with a log link.
-#' @param base Unused; kept for parity with the Python API.
-#' @return `sc_relativities()`: a `scelo_table` of `factor`, `level`,
-#'   `relativity`, `estimate`. `sc_rate_table()`: a data frame with one row
-#'   per level and one column per factor.
+#' For a generalised linear model (GLM) with a log link the rate is base
+#' rate times one relativity per factor. The base rate is exp(intercept);
+#' the relativity of a categorical level is exp(its coefficient), with the
+#' base level at 1; the relativity of a numeric term is exp(its coefficient)
+#' per unit, so `age` at 1.02 means 2\% more for each year of age.
+#' `sc_rate_table()` lays the same relativities out as a rating table, one
+#' row per level and one column per factor, for reading across factors.
+#'
+#' @param model A `scelo_glm` from [sc_glm()] fitted with a log link (the
+#'   default for every family but gaussian and binomial); any other link is
+#'   an error.
+#' @param base Not used; kept for parity with the Python API.
+#' @return `sc_relativities()`: a `scelo_table` with one row per level of
+#'   each categorical (the base level first, marked `(base)`) and one row
+#'   per numeric term (`level` is `per unit`): `factor`, `level`,
+#'   `relativity` (exp(estimate)) and `estimate` (the coefficient). The
+#'   basis and the `base_rate` attribute give the base rate.
+#'   `sc_rate_table()`: a data frame with one row per level and one column
+#'   per factor, holding the relativity (`NA` where the level does not
+#'   belong to the factor).
 #' @examples
 #' m <- sc_glm(sc_sample("claims"), "paid ~ C(line) + age", "gamma")
 #' sc_relativities(m)
@@ -353,15 +433,31 @@ sc_rate_table <- function(model, base = NULL) {
 
 #' Frequency × severity summary by group
 #'
-#' Exposure, claims, frequency (claims / exposure), severity (amount /
-#' claims) and pure premium (amount / exposure) per group, with a total row.
+#' Summarises claims experience by group: exposure, number of claims, claim
+#' frequency, average claim (severity) and pure premium.
 #'
-#' @param df A data frame.
-#' @param by Grouping column(s); `NULL` for one row.
-#' @param count Claim-count column (inferred by alias; absent: a claim is a positive amount).
-#' @param amount Claim-amount column (inferred by alias).
-#' @param exposure Exposure column (inferred by alias; absent: 1 per row).
-#' @return A `scelo_table`.
+#' The three ratios are frequency = claims / exposure, severity = amount /
+#' claims and pure premium = amount / exposure, which is frequency times
+#' severity: the claims cost per unit of exposure.
+#'
+#' @param df A data frame with one row per policy or per claim.
+#' @param by Column or columns to group by. `NULL`: the whole frame is one
+#'   row.
+#' @param count Column holding the number of claims on each row. `NULL`: it
+#'   is looked up by name (`count`, `policy_count`, `n`, `number`,
+#'   `claim_count`, `frequency`, `num_claims`, ...); when there is none,
+#'   each row with a positive amount counts as one claim.
+#' @param amount Column holding the claim amount. `NULL`: it is looked up by
+#'   name (`paid`, `incurred`, `paid_amount`, `claims`, `claim_amount`,
+#'   `amount`, `loss`, ...).
+#' @param exposure Column holding the exposure of each row (policy years,
+#'   vehicle years). `NULL`: it is looked up by name (`exposure`, `exposed`,
+#'   `etr`, `policy_years`, ...); when there is none, each row counts as one
+#'   unit of exposure.
+#' @return A `scelo_table` with one row per group and, when grouped, a last
+#'   row `total`: the `by` columns, `exposure`, `claims`, `amount` (each
+#'   summed), `frequency`, `severity` (`NA` for a group with no claims) and
+#'   `pure_premium`.
 #' @examples
 #' sc_freq_sev(sc_sample("claims"), "line", amount = "paid")
 #' @export
@@ -395,13 +491,22 @@ sc_freq_sev <- function(df, by = NULL, count = NULL, amount = NULL, exposure = N
 
 #' Loss ratio by group
 #'
-#' Sum of loss over sum of premium per group, with a total row.
+#' Works out the loss ratio, total losses divided by total premium, for each
+#' group and overall.
 #'
-#' @param df A data frame.
-#' @param by Grouping column(s); `NULL` for one row.
-#' @param loss Loss column (inferred by alias).
-#' @param premium Premium column (inferred by alias).
-#' @return A `scelo_table` of `loss`, `premium`, `loss_ratio`.
+#' @param df A data frame with one row per policy, claim or period, with a
+#'   loss and a premium column.
+#' @param by Column or columns to group by (line of business, year). `NULL`:
+#'   the whole frame is one row.
+#' @param loss Column holding the losses. `NULL`: it is looked up by name
+#'   (`paid`, `incurred`, `paid_amount`, `claims`, `claim_amount`, `amount`,
+#'   `loss`, ...).
+#' @param premium Column holding the premium. `NULL`: it is looked up by
+#'   name (`premium_pp`, `premium`, `annual_premium`, `earned_premium`,
+#'   `written_premium`, `gwp`, `gep`, ...).
+#' @return A `scelo_table` with one row per group and, when grouped, a last
+#'   row `total`: the `by` columns, `loss` and `premium` (each summed) and
+#'   `loss_ratio` = loss / premium.
 #' @examples
 #' sc_loss_ratio(data.frame(paid = c(100, 50, 30), premium = c(200, 100, 100), line = c("a", "a", "b")), "line")
 #' @export
@@ -426,16 +531,28 @@ sc_loss_ratio <- function(df, by = NULL, loss = NULL, premium = NULL) {
 
 #' Burning cost
 #'
-#' Sum of trended losses over sum of exposure; losses are trended at `trend`
-#' p.a. from `years` to `to_year` (the latest year by default).
+#' Works out the burning cost: past losses, brought to today's level, per
+#' unit of exposure.
 #'
-#' @param df A data frame.
-#' @param loss Loss column (inferred by alias).
-#' @param exposure Exposure column (inferred by alias).
-#' @param trend Annual trend rate.
-#' @param years Year column for trending.
-#' @param to_year Target year.
-#' @return A number.
+#' The burning cost is the simplest experience rate: the sum of the losses
+#' divided by the sum of the exposure. When a year column and a trend are
+#' given, each loss is first trended to the target year: loss times
+#' (1 + trend)^(target year - loss year), so old losses are restated at the
+#' cost level of the year being priced.
+#'
+#' @param df A data frame with one row per loss, per policy or per year.
+#'   Missing losses count as 0.
+#' @param loss Column holding the losses. `NULL`: it is looked up by name
+#'   (`paid`, `incurred`, `claims`, `amount`, `loss`, ...).
+#' @param exposure Column holding the exposure. `NULL`: it is looked up by
+#'   name (`exposure`, `exposed`, `etr`, `policy_years`, ...).
+#' @param trend Annual trend rate applied to the losses, for example 0.05
+#'   for 5\% a year of claims inflation. No trending when it is 0 or `years`
+#'   is `NULL`.
+#' @param years Column holding the year of each loss, needed for trending.
+#' @param to_year The year the losses are trended to. `NULL`: the latest
+#'   year in the `years` column.
+#' @return A number: trended losses per unit of exposure.
 #' @examples
 #' sc_burning_cost(data.frame(loss = c(100, 200), exposure = c(10, 10), year = c(2020, 2021)),
 #'                 trend = 0.1, years = "year", to_year = 2021)
@@ -455,16 +572,28 @@ sc_burning_cost <- function(df, loss = NULL, exposure = NULL, trend = 0, years =
 
 #' Lift chart
 #'
-#' Sort by prediction into `bins` equal-exposure bands and compare the mean
-#' actual with the mean predicted per band; the Gini coefficient is in the
-#' basis.
+#' Checks a model's predictions against what happened: sorts the rows by
+#' prediction into bands and compares the mean actual with the mean
+#' predicted in each.
 #'
-#' @param actual Observed values.
-#' @param predicted Model predictions.
-#' @param bins Number of bands.
-#' @param exposure Weights (1 per row when `NULL`).
-#' @return A `scelo_table` of `band`, `exposure`, `actual`, `predicted`,
-#'   `lift`, `a/e`.
+#' The rows are ordered from the lowest prediction to the highest and cut
+#' into `bins` bands of equal exposure. A model that tells risks apart shows
+#' the mean actual rising from the first band to the last (lift); a model
+#' that is calibrated shows actual close to predicted in every band (a/e,
+#' actual over expected, near 1).
+#'
+#' @param actual What was observed on each row (claims, amount, 0 / 1
+#'   outcome).
+#' @param predicted The model's prediction for the same rows, in the same
+#'   order.
+#' @param bins Number of bands: 10 gives deciles.
+#' @param exposure The exposure or weight of each row. `NULL`: every row
+#'   weighs 1.
+#' @return A `scelo_table` with one row per band, band 1 holding the lowest
+#'   predictions: `band`, `exposure` (total in the band), `actual` and
+#'   `predicted` (exposure-weighted means), `lift` (the band's mean actual
+#'   divided by the overall mean actual) and `a/e` (actual / predicted). The
+#'   basis gives the Gini coefficient (see [sc_gini()]).
 #' @examples
 #' claims <- sc_sample("claims")
 #' m <- sc_glm(claims, "paid ~ C(line) + age", "gamma")
@@ -494,11 +623,23 @@ sc_lift <- function(actual, predicted, bins = 10L, exposure = NULL) {
 
 #' Gini coefficient of a prediction's ordering
 #'
-#' Exposure-weighted Gini of the actuals ordered by the prediction (0 = no
-#' discrimination).
+#' Scores how well a prediction ranks the risks, as a Gini coefficient: 0
+#' for no better than chance, higher for a sharper ranking.
 #'
-#' @inheritParams sc_lift
-#' @return A number.
+#' The rows are ordered from the lowest prediction to the highest, and the
+#' cumulative share of the actuals is plotted against the cumulative share
+#' of the exposure (a Lorenz curve). The Gini coefficient is 1 - 2 times the
+#' area under that curve. When the prediction says nothing about the actuals
+#' the curve is the diagonal and the coefficient is about 0; the more of the
+#' actual claims sit with the rows predicted highest, the larger it is. Only
+#' the order of the predictions matters, not their level.
+#'
+#' @param actual What was observed on each row.
+#' @param predicted The model's prediction for the same rows, in the same
+#'   order.
+#' @param exposure The exposure or weight of each row. `NULL`: every row
+#'   weighs 1.
+#' @return A number: the exposure-weighted Gini coefficient.
 #' @examples
 #' sc_gini(c(0, 1, 0, 2, 3), c(0.1, 0.5, 0.2, 0.9, 1.2))
 #' @export

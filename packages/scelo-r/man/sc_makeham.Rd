@@ -16,20 +16,37 @@ sc_makeham(
 sc_gompertz(ages, B = SC_ILLUSTRATIVE_MAKEHAM$B, c = SC_ILLUSTRATIVE_MAKEHAM$c)
 }
 \arguments{
-\item{ages}{Ages (numeric vector).}
+\item{ages}{The ages x to compute a rate for, for example \code{20:110}. Whole
+or fractional.}
 
-\item{A, B, c}{Makeham parameters; default Scelo's illustrative
-\link{SC_ILLUSTRATIVE_MAKEHAM}.}
+\item{A}{The part of the force of mortality that does not depend on age
+(accidents and the like). Default 0.00022.}
 
-\item{multiplier}{Scales the integrated hazard (1 = no change).}
+\item{B}{The level of the part that grows with age. Default 2.7e-6.}
+
+\item{c}{The factor by which the age-dependent part grows each year of
+age (above 1 for mortality that rises with age; 1 itself is not
+allowed). Default 1.124.}
+
+\item{multiplier}{Scales the integrated force of mortality: 1 leaves the
+law as it is, 1.2 makes mortality about 20 \% heavier, 0.8 about 20 \%
+lighter.}
 }
 \value{
-A named numeric vector of qx, names the ages.
+A numeric vector of qx, named by age.
 }
 \description{
-\code{sc_makeham()} gives qx from the force of mortality mu(x) = A + B c^x,
-integrated over the year of age: qx = 1 - exp(-(A + B c^x (c - 1) / ln c) m),
-clipped to [0, 1]. \code{sc_gompertz()} is Makeham with A = 0.
+\code{sc_makeham()} computes Gompertz-Makeham mortality rates qx (the
+probability of dying within the year at age x) for the ages given.
+\code{sc_gompertz()} does the same for the Gompertz law, which is
+Gompertz-Makeham with no age-independent part (A = 0).
+}
+\details{
+The force of mortality is \code{mu(x) = A + B * c^x}. Integrated over the year
+of age it gives \verb{qx = 1 - exp(-(A + B * c^x * (c - 1) / ln c) * multiplier)},
+kept within 0 and 1. With the default parameters this is Scelo's
+ILLUSTRATIVE basis (\link{SC_ILLUSTRATIVE_MAKEHAM}), not a published standard
+table.
 }
 \examples{
 sc_makeham(60:65)

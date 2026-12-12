@@ -7,15 +7,22 @@
 sc_bootstrap_par(par, tenors = NULL)
 }
 \arguments{
-\item{par}{Par rates.}
+\item{par}{Par rates as decimals for maturities 1, 2, ..., n years, annual
+coupons, in that order. Every yearly maturity must be present:
+interpolate missing ones first.}
 
-\item{tenors}{Their tenors (default 1, 2, ...).}
+\item{tenors}{The maturities, which must be 1, 2, ..., n (the default).}
 }
 \value{
-A named numeric vector of zero rates (names: tenors).
+A named numeric vector of annual-compound zero rates (names:
+tenors).
 }
 \description{
-Annual par (swap / coupon) rates at integer tenors 1..n to zero rates.
+Bootstraps zero rates from par rates: turns the coupon rates of bonds
+priced at par (or swap rates) into spot rates, one maturity at a time. A
+par rate c_k is the annual coupon at which a k-year bond is worth its face
+value, so 1 = c_k · (P_1 + ... + P_k) + P_k; solving year by year gives
+the discount factors P_k, and the zero rate is P_k^(−1/k) − 1.
 }
 \examples{
 sc_bootstrap_par(c(0.03, 0.035, 0.04))

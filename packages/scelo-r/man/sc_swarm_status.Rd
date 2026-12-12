@@ -7,10 +7,15 @@
 sc_swarm_status()
 }
 \value{
-A list: \code{url}, \code{ok}, \code{providers}.
+A list: \code{url} (the address asked), \code{ok} (\code{TRUE} when the swarm
+answered its health check) and \code{providers} (the model providers the
+swarm has configured, as it reports them). Stops with a
+\code{scelo_swarm_error} when nothing answers at the address.
 }
 \description{
-Health and configured providers of the swarm at \code{\link[=sc_swarm_url]{sc_swarm_url()}}.
+Checks that the swarm is running and lists the AI model providers it can
+use. Run this first when a swarm function fails: it either answers or
+stops with a message that says what to start.
 }
 \examples{
 \dontrun{

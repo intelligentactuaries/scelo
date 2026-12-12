@@ -7,18 +7,24 @@
 sc_swarm_wmtr(scenario, ...)
 }
 \arguments{
-\item{scenario}{Scenario text.}
+\item{scenario}{The situation to forecast, in plain words. The server
+reads its settings from the wording, as \code{\link[=sc_wmtr]{sc_wmtr()}} does.}
 
-\item{...}{Parameter overrides (engine names).}
+\item{...}{Forecast parameters to force in place of what the wording
+implies, by the engine's own parameter names. Passed to the server as
+given.}
 }
 \value{
-A list: \code{config}, \code{result} (\code{meanW}, \code{p10W}, ..., \code{outcomeFractions},
-\code{dominant}, \code{w0}), \code{evidence}, \code{dominantOutcome}, \code{driver}.
+A list: \code{config} (the parameters used), \code{result} (the forecast:
+\code{meanW}, \code{p10W}, ..., \code{outcomeFractions}, \code{dominant}, \code{w0}), \code{evidence}
+(the text given to the council), \code{dominantOutcome} and \code{driver}.
 }
 \description{
-Run the WMTR forecast on the swarm server (its scenario heuristic);
-returns the payload with \code{config}, \code{result} and the evidence block.
-\code{\link[=sc_run_wmtr]{sc_run_wmtr()}} on the returned \code{config} reproduces \code{result} locally.
+Runs the W(M, T, R) survival forecast for a scenario on the swarm server,
+not in this package. The local \code{\link[=sc_wmtr]{sc_wmtr()}} is the same engine and needs
+no swarm; use this one to see exactly what the swarm's agents are shown
+as evidence. \code{\link[=sc_run_wmtr]{sc_run_wmtr()}} on the returned \code{config} reproduces \code{result}
+locally.
 }
 \examples{
 \dontrun{

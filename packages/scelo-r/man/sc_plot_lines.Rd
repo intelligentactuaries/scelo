@@ -9,18 +9,20 @@ sc_plot_lines(df, x, ys, title = NULL, subtitle = NULL)
 \arguments{
 \item{df}{A data frame.}
 
-\item{x}{X column.}
+\item{x}{The column for the horizontal axis (years, tenors, ages).}
 
-\item{ys}{Series columns (at most five).}
+\item{ys}{The columns to draw, at most five. More than five colours
+cannot be told apart reliably, so a longer vector is refused: draw the
+rest in a second chart.}
 
-\item{title, subtitle}{Chart titles.}
+\item{title, subtitle}{The chart title, and a smaller line under it.}
 }
 \value{
 \code{df}, invisibly.
 }
 \description{
-Up to five series as 2 px lines in the fixed categorical order, with a
-legend; a single series is end-labelled instead.
+Draws up to five columns as lines against one x column, with a legend; a
+single column is labelled at its end.
 }
 \examples{
 sc_plot_lines(sc_df(sc_discount_curve(0.04, max_tenor = 20)), "tenor", c("discount factor", "1y forward"))

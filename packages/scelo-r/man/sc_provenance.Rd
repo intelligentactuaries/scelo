@@ -7,13 +7,17 @@
 sc_provenance(table)
 }
 \arguments{
-\item{table}{Any object.}
+\item{table}{Usually a \code{scelo_table}. Any other object is accepted and
+simply has no stamp.}
 }
 \value{
-A list.
+A list with the entries described under \code{\link[=sc_hard]{sc_hard()}} (\code{hash},
+\code{at}, \code{scelo}, \code{r}, \code{rows}, \code{columns}, \code{trail}, and \code{assumptions} when
+given); an empty list when the table was never stamped.
 }
 \description{
-The stamp \code{\link[=sc_hard]{sc_hard()}} wrote (an empty list when the table was never stamped).
+Reads back the stamp \code{\link[=sc_hard]{sc_hard()}} put on a table: its content hash, time,
+versions, audit steps and assumptions.
 }
 \examples{
 sc_provenance(sc_hard(data.frame(x = 1)))$rows

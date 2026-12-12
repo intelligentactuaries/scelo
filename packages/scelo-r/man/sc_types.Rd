@@ -10,8 +10,14 @@ sc_types(df)
 \item{df}{A data frame.}
 }
 \value{
-A named character vector.
+A character vector named by column, each value one of
+\code{"number"}, \code{"date"}, \code{"string"}, \code{"bool"} as \code{\link[=sc_column_type]{sc_column_type()}} decides
+it.
 }
 \description{
-Scelo types of every column
+Reports what kind of data each column of a data frame holds: number,
+date, string or bool.
+}
+\examples{
+sc_types(sc_sample("claims"))
 }

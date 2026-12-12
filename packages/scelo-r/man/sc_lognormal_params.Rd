@@ -7,15 +7,19 @@
 sc_lognormal_params(mean, sd)
 }
 \arguments{
-\item{mean}{Mean of the lognormal.}
+\item{mean}{Mean of the amount itself (not of its logarithm), above 0.}
 
-\item{sd}{Standard deviation.}
+\item{sd}{Standard deviation of the amount itself.}
 }
 \value{
-\code{c(mu = , sigma = )}.
+\code{c(mu = , sigma = )}: the mean and standard deviation of ln X.
 }
 \description{
-Lognormal parameters from a mean and sd
+Converts the mean and standard deviation of a lognormal amount into the
+parameters μ and σ the lognormal is written with: σ² = ln(1 + (sd / mean)²)
+and μ = ln(mean) − σ² / 2. These are the \code{mu} and \code{sigma} that
+\code{\link[=sc_aggregate_loss]{sc_aggregate_loss()}} and \code{\link[=sc_simulate_losses]{sc_simulate_losses()}} take for a \code{"lognormal"}
+severity.
 }
 \examples{
 sc_lognormal_params(1000, 500)

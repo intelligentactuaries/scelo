@@ -25,7 +25,10 @@ from ._table import Table
 __all__ = ["LIFELIB_VERSION", "MODELX_VERSION", "lifelib_models", "lifelib_run", "lifelib_home", "lifelib_provenance", "normalise_model_points"]
 
 LIFELIB_VERSION = "0.14.0"
+"""The lifelib version Scelo is checked against and Scelo IDE bundles; :func:`lifelib_run` warns when another is installed."""
+
 MODELX_VERSION = "0.32.0"
+"""The modelx version that goes with ``LIFELIB_VERSION`` (modelx is the package lifelib's models are written on)."""
 
 _LIBRARIES = [
     ("basiclife", "active", "BasicTerm_M, BasicTerm_ME, BasicTerm_S, BasicTerm_SE, BasicTerm_SC, BasicTermASL_ME", "Monthly / seriatim term-life projections on a model-point table."),
@@ -61,18 +64,68 @@ _MP_ALIASES = {
 
 
 def lifelib_models() -> pd.DataFrame:
-    """The lifelib libraries Scelo targets, with status (active / legacy / draft) and headline models."""
+    """List the lifelib libraries Scelo works with, their status and their main models.
+
+    lifelib is an open-source collection of actuarial projection models written in Python on
+    the modelx package. :func:`lifelib_run` runs one of them.
+
+    Returns
+    -------
+    pandas.DataFrame
+        One row per library with the columns
+
+        - ``library``: the name to pass to :func:`lifelib_run`;
+        - ``status``: ``active`` (maintained by lifelib), ``legacy`` (deprecated by lifelib,
+          kept for older work) or ``draft`` (not yet final in lifelib 0.14.0);
+        - ``models``: the main models in the library;
+        - ``note``: one line on what the library does.
+
+    Examples
+    --------
+    >>> sc.lifelib_models().columns.tolist()
+    ['library', 'status', 'models', 'note']
+    """
     return pd.DataFrame(_LIBRARIES, columns=["library", "status", "models", "note"])
 
 
 def lifelib_provenance(library: str, model: str) -> str:
-    """"lifelib 0.14.0 · basiclife / BasicTerm_ME", the string the IDE prints on its result cards."""
+    """Build the label that says which lifelib version, library and model produced a result.
+
+    Parameters
+    ----------
+    library : str
+        A lifelib library name, as listed by :func:`lifelib_models`. It is not checked.
+    model : str
+        The name of a model in that library.
+
+    Returns
+    -------
+    str
+        For example ``lifelib 0.14.0 · basiclife / BasicTerm_ME``, the line Scelo IDE prints on
+        its result cards, with ``(legacy)`` added for a library lifelib has deprecated.
+
+    Examples
+    --------
+    >>> sc.lifelib_provenance("basiclife", "BasicTerm_ME")
+    'lifelib 0.14.0 · basiclife / BasicTerm_ME'
+    """
     status = next((s for lib, s, *_ in _LIBRARIES if lib == library), None)
     return f"lifelib {LIFELIB_VERSION} · {library} / {model}" + (" (legacy)" if status == "legacy" else "")
 
 
 def lifelib_home() -> Path:
-    """Where lifelib libraries are copied: $SCELO_LIFELIB_HOME (the IDE sets it), else ~/.cache/scelo/lifelib."""
+    """Return the folder where Scelo keeps its copies of the lifelib libraries.
+
+    It is ``$SCELO_LIFELIB_HOME`` when that is set (Scelo IDE sets it), otherwise
+    ``~/.cache/scelo/lifelib`` (``%LOCALAPPDATA%/scelo/lifelib`` on Windows), with the lifelib
+    version as the last folder. The folder is only created when :func:`lifelib_run` first
+    copies a library into it.
+
+    Returns
+    -------
+    pathlib.Path
+        The folder, which may not exist yet.
+    """
     base = os.environ.get("SCELO_LIFELIB_HOME")
     if not base:
         base = os.path.join(os.environ.get("LOCALAPPDATA", "") if sys.platform == "win32" else os.path.expanduser("~/.cache"), "scelo", "lifelib")
@@ -80,10 +133,53 @@ def lifelib_home() -> Path:
 
 
 def normalise_model_points(df: pd.DataFrame) -> pd.DataFrame:
-    """Map a policy file onto lifelib's model-point columns (policy_id index, age_at_entry, sex, sum_assured, policy_term, duration_mth, premium_pp, policy_count).
+    """Rename and tidy a policy file into the model-point columns lifelib expects.
 
-    Sex becomes M / F; duration defaults to 0 and policy_count to 1; rows
-    missing age / sum assured / term are dropped.
+    The columns are recognised by name (capitals ignored) and renamed; other columns are
+    dropped:
+
+    - ``policy_id``, from ``policy_id``, ``policyid``, ``policy``, ``id``, ``model_point_id``,
+      ``mp_id`` or ``point_id``. Without one, ids ``MP00001``, ``MP00002`` and so on are made;
+      a repeated id gets ``#1``, ``#2`` added;
+    - ``age_at_entry`` (needed), from ``age_at_entry``, ``ageatentry``, ``issue_age``,
+      ``issueage`` or ``age``;
+    - ``sex``, from ``sex`` or ``gender``: ``F`` for f, female, w, woman or 2, and ``M`` for
+      anything else, or when there is no such column;
+    - ``sum_assured`` (needed), from ``sum_assured``, ``sumassured``, ``sa``, ``face_amount``,
+      ``face``, ``benefit`` or ``sum_insured``;
+    - ``policy_term`` in years (needed), from ``policy_term``, ``policyterm``, ``term``,
+      ``term_years`` or ``policy_term_years``;
+    - ``duration_mth``, the months already in force, from ``duration_mth``, ``durationmth``,
+      ``duration_months``, ``duration``, ``dur_mth`` or ``elapsed_mth``; 0 without one;
+    - ``premium_pp``, the premium per policy, from ``premium_pp``, ``premiumpp``, ``premium``,
+      ``monthly_premium``, ``prem``, ``annual_premium`` or ``premium_pp_pa``; kept as given,
+      and left out when the file has none;
+    - ``policy_count``, from ``policy_count``, ``policycount``, ``count``, ``lives`` or
+      ``weight``; 1 without one;
+    - ``account_value`` and ``product``, kept when the file has them.
+
+    A row with a missing or non-positive age, sum assured or term is dropped.
+
+    Parameters
+    ----------
+    df : DataFrame
+        A policy file or a model-point file, one row per policy or group.
+
+    Returns
+    -------
+    pandas.DataFrame
+        The tidied model points, indexed by ``policy_id``, with whole-number ``age_at_entry``
+        and ``policy_term``.
+
+    Raises
+    ------
+    ValueError
+        If the file has no age at entry, sum assured or policy term column.
+
+    Examples
+    --------
+    >>> sc.normalise_model_points(sc.sample("lifelib-mp")).columns.tolist()
+    ['age_at_entry', 'sex', 'sum_assured', 'policy_term', 'duration_mth', 'premium_pp', 'policy_count']
     """
     lower = {str(c).lower(): c for c in df.columns}
     out = pd.DataFrame(index=df.index)
@@ -145,12 +241,54 @@ def _library_dir(lifelib: Any, library: str) -> Path:
 @tool
 def lifelib_run(library: str = "basiclife", model: str = "BasicTerm_ME", model_points: Optional[pd.DataFrame] = None, *, space: str = "Projection",
                 premium_from_file: bool = True) -> Table:
-    """Run a lifelib model on a model-point file: the aggregate cash flows (``result_cf``) with the per-policy PVs in ``attrs["pv"]``.
+    """Run a lifelib model on your model points and return the cash flows it projects.
 
-    Works for the model-point-driven models (basiclife BasicTerm_*, savings
-    CashValue_*). For other libraries it reads the model and returns whatever
-    ``space.result_cf()`` / ``result_pv()`` give, or raises with a pointer
-    to the model's own API.
+    The first time a library is used it is copied into :func:`lifelib_home`. The model is then
+    read with modelx, its model-point table is replaced by yours, and its results are
+    collected. It needs the Python packages lifelib and modelx: ``pip install "scelo[life]"``
+    installs the versions Scelo is checked against (lifelib 0.14.0, modelx 0.32.0). Without
+    them the call stops and says so. :func:`basicterm` is Scelo's own version of the
+    BasicTerm_ME projection and needs neither package.
+
+    It works for the models driven by a model-point table (basiclife ``BasicTerm_*``, savings
+    ``CashValue_*``). For another library it returns what the model's ``result_cf()`` and
+    ``result_pv()`` give, or stops and points you to the model's own interface.
+
+    Parameters
+    ----------
+    library : str, default "basiclife"
+        The lifelib library: one of the names in ``lifelib_models()["library"]``.
+    model : str, default "BasicTerm_ME"
+        The model in that library (``lifelib_models()`` lists the main ones).
+    model_points : DataFrame, optional
+        Your policy or model-point file, tidied with :func:`normalise_model_points` (which
+        lists the column names it recognises). Left out: the model runs on its own sample table.
+    space : str, default "Projection"
+        The part of the model (a modelx "space") that holds ``result_cf()`` and
+        ``result_pv()``. ``"Projection"`` is the right one for the basiclife and savings models.
+    premium_from_file : bool, default True
+        ``True``: use the premiums in your file's ``premium_pp`` column when it has one.
+        ``False`` (or a file with no premium column): let lifelib work the premiums out from
+        its own premium table.
+
+    Returns
+    -------
+    Table
+        The cash flows of the whole book by projection step ``t`` (months for the monthly
+        models), in the model's own columns; for BasicTerm_ME these are ``Premiums``,
+        ``Claims``, ``Expenses``, ``Commissions`` and ``Net Cashflow``.
+
+        ``attrs`` holds ``pv`` (a DataFrame of present values, one row per model point),
+        ``meta`` (a dict: library, model, the lifelib and modelx versions, where the premiums
+        came from, the number of model points) and ``library_dir`` (the model's folder; open
+        it again with ``modelx.read_model``).
+
+    Raises
+    ------
+    ImportError
+        If lifelib or modelx is not installed.
+    RuntimeError
+        If the space has no ``result_cf()`` or ``result_pv()``.
     """
     lifelib, mx = _require_lifelib()
     lib_dir = _library_dir(lifelib, library)

@@ -14,28 +14,37 @@ sc_report(
 )
 }
 \arguments{
-\item{...}{Tables (\code{scelo_table}, data frames, or Scelo results carrying a
-\verb{$table}) and strings (Markdown sections).}
+\item{...}{The sections, in order: \code{scelo_table}s, data frames (titled
+\verb{Table 1}, \verb{Table 2}, and so on), Scelo results carrying a \verb{$table},
+and strings (free-text Markdown sections).}
 
-\item{title}{Report title.}
+\item{title}{The report's heading.}
 
-\item{to}{File to write (\code{.md}, or \code{.html} / \code{.htm} for HTML).}
+\item{to}{A file to write the report to. A name ending in \code{.html} or
+\code{.htm} is written as a self-contained HTML page; any other name (\code{.md})
+is written as Markdown. \code{NULL} (the default) writes nothing.}
 
-\item{summary}{Executive summary text.}
+\item{summary}{Text for an "Executive summary" section placed before the
+tables.}
 
-\item{author}{Author line.}
+\item{author}{A name added to the "generated" line.}
 
-\item{stamp}{Stamp unstamped tables with \code{\link[=sc_hard]{sc_hard()}}.}
+\item{stamp}{\code{TRUE} (the default) stamps every table that has no
+provenance yet with \code{\link[=sc_hard]{sc_hard()}}, so each one prints with its content
+hash. \code{FALSE} prints unstamped tables without that line.}
 }
 \value{
-The Markdown text (invisibly when \code{to} is given).
+The report as one string of Markdown (invisibly when \code{to} is
+given, and also when an HTML file was written).
 }
 \description{
-A report from tables (and free-text sections given as strings): title,
-generated line, optional executive summary, every table with its basis,
-notes and provenance line, the audit trail and a footer. Returns
-Markdown; writes HTML when \code{to} ends in \code{.html}. Unstamped tables are
-stamped first when \code{stamp} is \code{TRUE}.
+Assembles a report (a "board pack") from tables and text sections, as
+Markdown, and optionally writes it to a Markdown or HTML file. The report
+has a title, a "generated" line (time, scelo version, author), an
+optional executive summary, then each item in the order given: a table
+prints its title, basis, the figures, its notes and its provenance line;
+a string is inserted as it is (write Markdown). It ends with the audit
+trail (the last 40 steps) and a footer.
 }
 \examples{
 md <- sc_report(sc_hard(data.frame(x = 1:3), title = "three rows"), "## Note\n\ntext", title = "Pack", summary = "ok")

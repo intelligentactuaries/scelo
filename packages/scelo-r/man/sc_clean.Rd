@@ -4,27 +4,116 @@
 \alias{sc_clean}
 \title{Clean a data frame}
 \usage{
-sc_clean(df, ops = NULL, passes = NULL)
+sc_clean(df, ops = NULL, passes = NULL, columns = NULL)
 }
 \arguments{
-\item{df}{A data frame.}
+\item{df}{The data frame to clean. It is not modified; a cleaned copy is
+returned.}
 
-\item{ops}{\code{NULL} / \code{"safe"} for the safe ops, \code{"all"} for everything, or
-a character vector of op names (see \link{SC_ALL_OPS}).}
+\item{ops}{What to do: \code{NULL} or \code{"safe"} (the default) for the safe
+steps; \code{"all"} for every step, repeated until the data is clean; a
+character vector of step names for only those steps; or a named list
+\code{list(column = method)} giving a method for each column, where a method
+is a step name, a vector of step names, or \code{list(step = setting)}. See
+the section on the steps for every name and setting.}
 
-\item{passes}{Maximum passes (default 1, or 8 for \code{"all"}).}
+\item{passes}{How many times to analyse and clean again, since one fix
+can reveal the next (a parsed number can show an outlier). Default 1,
+or 8 for \code{"all"}. Stops early when nothing is left or the same plan
+comes back twice.}
+
+\item{columns}{Limit the cleaning to these columns. The four whole-table
+steps are left out. Not used with a named list in \code{ops}, which names
+its own columns.}
 }
 \value{
-A \code{scelo_table} of the cleaned data.
+A \code{scelo_table} of the cleaned data. \code{sc_notes()} on it lists
+every step taken with the cells and columns it touched, then one
+closing line with the shape before and after and what is still
+available.
 }
 \description{
-\code{sc_clean(df)} runs the safe ops once; \code{sc_clean(df, "all")} runs
-everything until clean (at most 8 passes, or until the same plan comes
-back twice). \code{ops} may also be a character vector of op names (aliases
-accepted: "dedupe", "winsorize", "impute", "snake", "dates", "money" ...).
-The returned table's notes list exactly what changed; nothing is printed.
+Cleans a dataset: fixes what is safe to fix, or everything, or the steps
+you name, on the whole table or column by column. There are four ways to
+say what to do, all through \code{ops}:
 }
+\details{
+\itemize{
+\item \code{sc_clean(df)} runs the nine \emph{safe} steps once. They repair and type
+values without losing information.
+\item \code{sc_clean(df, "all")} also runs the steps that change or remove data
+(fill gaps, cap outliers, drop duplicates and so on) and repeats until
+nothing is left to do, at most eight times.
+\item \code{sc_clean(df, c("dates", "numbers", "dedupe"))} runs only the steps
+named.
+\item \code{sc_clean(df, list(paid = "numbers", dob = "dates", age = list(impute = "median")))}
+gives each column its own method. Every step named is applied to that
+column whether or not \code{\link[=sc_suggest]{sc_suggest()}} proposed it, and nothing else is
+touched.
+}
+
+In the first three forms a step runs only where the data shows it is
+needed (see \code{sc_suggest(df)} for the plan and the evidence), and
+\code{columns} limits it to the columns you list. Nothing is printed: the
+notes on the result list exactly what changed.
+}
+\section{The steps}{
+
+Short names that are also accepted are in brackets; a setting a step
+takes in the per-column form is shown after it.
+\itemize{
+\item \code{"fix-encoding"} (safe; "encoding", "mojibake"): repair garbled accents
+and drop invisible characters.
+\item \code{"trim"} (safe; "strip", "whitespace"): remove spaces at the start and
+end of text.
+\item \code{"collapse-whitespace"} (safe; "collapse"): turn runs of spaces inside
+text into one space.
+\item \code{"missing-tokens"} (safe; "missing", "nulls"): empty the cells that
+only say the value is missing ("N/A", "?", "-", "TBD", "null").
+Setting: your own vector of markers.
+\item \code{"standardise-booleans"} (safe; "booleans", "bool"): turn yes / no,
+Y / N, true / false, on / off into \code{TRUE} / \code{FALSE}.
+\item \code{"parse-dates"} (safe; "dates"): read dates written as text, in mixed
+formats, as dates. Setting: \code{"dmy"} day first, \code{"mdy"} month first,
+\code{"auto"} decided from the unambiguous cells (the default).
+\item \code{"parse-numeric"} (safe; "numbers", "money"): read numbers written as
+text ("R 1,200.50", "12\\%", "(300)") as numbers.
+\item \code{"coerce-numeric"} (safe; "coerce"): in a number column with a few text
+leftovers, keep the leading number ("6+" to 6) and empty the rest.
+\item \code{"replace-numeric-sentinels"} (safe; "sentinels"): empty placeholder
+numbers such as -999 or 9999 that stand far outside the column's real
+values. Setting: the values to empty.
+\item \code{"recode-value"} ("recode", "typos"): replace a misspelt label with
+the common spelling next to it. Setting, per column only:
+\code{c(old = "new")}.
+\item \code{"null-future-years"} ("future-years"): empty years later than this
+year in a year column. Setting: the last year allowed.
+\item \code{"lowercase-categoricals"} ("lowercase", "lower"): lower-case a text
+column whose values differ only by case (WEST, West, west).
+\item \code{"cap-outliers"} ("cap", "winsorize", "clip", "outliers"): pull extreme
+numbers in to the Tukey fences, the quartiles plus or minus k times
+the interquartile range. Nothing is dropped. Setting: k, default 1.5.
+\item \code{"impute-missing"} ("impute", "fill", "fillna"): fill empty cells and
+add a \verb{was_missing_<column>} column marking them. Setting: \code{"median"},
+\code{"mean"}, \code{"mode"}, \code{"auto"} (median for numbers, the commonest value
+for text; the default), or the value to fill with. \code{"median"}, \code{"mean"}
+and \code{"mode"} may be given as the method itself.
+\item \code{"drop-duplicates"} ("dedupe", "duplicates"): drop rows that repeat an
+earlier row exactly. Whole table only.
+\item \code{"drop-empty-cols"} ("empty"): drop columns more than 95\\% empty. Whole
+table only.
+\item \code{"drop-constant-cols"} ("constant"): drop columns holding a single
+value. Whole table only.
+\item \code{"rename-snake-case"} ("snake", "headers"): rename the columns to
+snake_case ("Customer Name" to customer_name). Whole table only.
+}
+}
+
 \examples{
-sc_clean(sc_sample("dirty"))
-sc_notes(sc_clean(sc_sample("dirty"), "all"))
+df <- sc_sample("dirty")
+sc_clean(df)
+sc_notes(sc_clean(df, "all"))
+sc_notes(sc_clean(df, c("dates", "numbers"), columns = c("Joined Date", "premium_zar")))
+sc_notes(sc_clean(df, list(premium_zar = list("numbers", cap = 3), Region = "lowercase",
+                           age = c("sentinels", "median"))))
 }

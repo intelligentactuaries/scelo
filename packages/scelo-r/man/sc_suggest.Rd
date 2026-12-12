@@ -2,22 +2,41 @@
 % Please edit documentation in R/clean.R
 \name{sc_suggest}
 \alias{sc_suggest}
-\title{What the data asks for: the cleaning plan}
+\title{List the cleaning steps a dataset needs}
 \usage{
 sc_suggest(df)
 }
 \arguments{
-\item{df}{A data frame.}
+\item{df}{The data frame to examine. It is not changed.}
 }
 \value{
-A \code{scelo_table} with \code{op}, \code{title}, \code{safe}, \code{cells}, \code{columns}, \code{why}.
+A \code{scelo_table} with one row per proposed step and the columns
+\itemize{
+\item \code{op}: the step's name, as \code{\link[=sc_clean]{sc_clean()}} takes it (\code{"parse-dates"});
+\item \code{title}: the step in words;
+\item \code{safe}: \code{TRUE} when \code{sc_clean(df)} runs it by default;
+\item \code{cells}: how much it would touch: cells for most steps, rows for
+\code{drop-duplicates}, columns for the steps that drop or rename columns,
+label spellings for \code{lowercase-categoricals};
+\item \code{columns}: the columns it would touch, separated by commas. Empty for
+the steps that look at every text column or at whole rows;
+\item \code{why}: the evidence.
+}
+
+A step with nothing to do has no row, and at most one misspelt label
+(\code{recode-value}) is proposed at a time. The note says how many of the
+steps are safe; on clean data the table is empty and the note says so.
 }
 \description{
-One row per proposed cleaning op with its evidence (cells, columns, why)
-and a \code{safe} flag. Safe ops are applied by \code{sc_clean(df)}; the rest only
-by \code{sc_clean(df, "all")} or by naming them. Read it the way you would read
-the IDE's banner.
+Lists the cleaning steps a dataset needs, with the evidence for each,
+without changing anything. This is the plan \code{\link[=sc_clean]{sc_clean()}} works from. Every
+column is examined once and each step that finds something to do gets a row.
+Steps marked safe repair or type values without losing information; they are
+the ones \code{sc_clean(df)} runs. The others change or remove data and run only
+with \code{sc_clean(df, "all")} or when you name them.
 }
 \examples{
-sc_suggest(sc_sample("dirty"))
+plan <- sc_suggest(sc_sample("dirty"))
+plan$op[1:4]
+plan$columns[plan$op == "parse-dates"]
 }

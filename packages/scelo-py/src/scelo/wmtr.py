@@ -1,8 +1,13 @@
 """WMTR: the W(M, T, R) survival forecast, ported from the Scelo swarm engine.
 
-W = M^αM · T^αT · R^αR (material × time × relational capital) evolves year by
-year under Poisson shocks; a Cox-style hazard h = h₀·(W/W₀)^−β accumulates
-survival; each Monte Carlo path is classified grew / stabilized / declined /
+W is the wealth, in the widest sense, of a community or an entity (a
+village, a pension scheme, a book of business). It is built from three
+capitals: M, material capital (money and assets); T, time (the share of
+time put into production, plus part of leisure); and R, relational capital
+(family ties, religious life and living space). W = M^αM · T^αT · R^αR
+evolves year by year under random shocks (Poisson arrivals); a Cox-style
+hazard h = h₀·(W/W₀)^−β accumulates into a survival probability; each
+simulated (Monte Carlo) path is classified grew / stabilized / declined /
 collapsed. This is a line-for-line port of apps/swarm/src/shared/wmtr.ts
 (itself ported from intelligentactuaries/nanoeconomics-simulation), down to
 the Mulberry32 random stream, so ``wmtr(..., seed=42)`` here gives the
@@ -42,7 +47,29 @@ def _imul(a: int, b: int) -> int:
 
 
 def mulberry32(seed: int) -> Callable[[], float]:
-    """The swarm's seedable RNG: the same seed gives the same stream as the IDE."""
+    """Make the random number generator the forecast uses (Mulberry32), so a seed gives the same numbers here as in Scelo IDE and the swarm.
+
+    Mulberry32 is a small, fast generator with a 32-bit state. It is
+    exported so a simulation of your own can share the forecast's stream.
+
+    Parameters
+    ----------
+    seed : int
+        Any integer; only its lowest 32 bits are used.
+
+    Returns
+    -------
+    callable
+        A function with no arguments. Each call returns the next number of
+        the stream, uniform on [0, 1).
+
+    Examples
+    --------
+    >>> import scelo as sc
+    >>> rand = sc.mulberry32(42)
+    >>> rand()
+    0.6011037519201636
+    """
     s = int(seed) & _M32
 
     def rand() -> float:
@@ -108,6 +135,11 @@ def _compute_r(family: float, religion: float, sqft: float, wF: float, wRel: flo
 
 # ── shocks ────────────────────────────────────────────────────────────────
 
+#: The three shock environments, keyed ``"mild"``, ``"moderate"`` and ``"severe"``. In each: ``lam`` is the expected number
+#: of shocks a year (the Poisson rate); ``mu`` and ``sd`` are the mean and standard deviation of a shock's severity, the
+#: fraction of the hit capital that is lost (Normal, clipped to 0.01 to 0.9); ``pLocal``, ``pRegional``, ``pGlobal`` and
+#: ``pIdio`` are the engine's probabilities of a local, regional, global or idiosyncratic shock, carried for the swarm's
+#: multi-community runs and not used by the single-community forecast here.
 SHOCK_PARAMS: Dict[str, Dict[str, float]] = {
     "mild": {"lam": 0.10, "mu": 0.08, "sd": 0.04, "pLocal": 0.35, "pRegional": 0.10, "pGlobal": 0.02, "pIdio": 0.53},
     "moderate": {"lam": 0.25, "mu": 0.15, "sd": 0.08, "pLocal": 0.35, "pRegional": 0.20, "pGlobal": 0.05, "pIdio": 0.40},
@@ -139,7 +171,60 @@ def _single_shocks(rand: Callable[[], float], env: str) -> List[Tuple[str, float
 
 @dataclass
 class WmtrParams:
-    """Single-community forecast parameters (DEFAULT_WMTR_SINGLE_PARAMS in the engine)."""
+    """Hold every setting of one W(M, T, R) forecast: the weights of the three capitals, how time is spent, the shock environment, the outcome thresholds and the size of the simulation.
+
+    W is wealth in the widest sense; M is material capital, T is time and R
+    is relational capital. The defaults are the engine's
+    (DEFAULT_WMTR_SINGLE_PARAMS); ``WmtrParams()`` gives them all, and
+    ``dataclasses.replace(p, shock="severe")`` a changed copy.
+
+    Attributes
+    ----------
+    population : float, default 500
+        Number of residents. Informational: the forecast does not use it.
+    sqftPerResident : float, default 300
+        Living space per resident, in square feet. It feeds the spatial
+        part of R, which is highest around 250 and falls away below 100 and
+        above 400.
+    alphaM, alphaT, alphaR : float, default 0.4, 0.3, 0.3
+        The weights (Cobb-Douglas exponents) of material capital, time and
+        relational capital in W = M^alphaM · T^alphaT · R^alphaR. They are
+        rescaled to sum to 1 when the forecast runs.
+    wF, wRel, wS : float, default 0.4, 0.3, 0.3
+        The weights of family, religion and living space inside R. They are
+        rescaled to sum to 1.
+    pProduction, pFamily, pReligion, pSpatial, pLeisure : float, default 0.4, 0.25, 0.15, 0.1, 0.1
+        How time is shared out between production, family, religion, the
+        home and leisure. They are rescaled to sum to 1. T is the
+        production share plus 0.3 of the leisure share; time given to
+        family and religion builds those two parts of R.
+    initFamily, initReligion : float, default 0.7, 0.6
+        The starting levels of family capital and religious capital, each
+        between 0 and 1.
+    shock : str, default "moderate"
+        The shock environment: ``"mild"``, ``"moderate"`` or ``"severe"``
+        (how often shocks arrive and how hard they hit; see
+        ``SHOCK_PARAMS``).
+    collapse : float, default 0.3
+        A path has collapsed when W stays below this fraction of its
+        starting value for ``recovery`` years in a row.
+    recovery : int, default 5
+        The number of consecutive years below the collapse level that makes
+        a collapse.
+    growth : float, default 0.2
+        A path grew when it ends more than this fraction above its starting
+        W (0.2 is 20 % up).
+    stability : float, default 0.1
+        A path declined when it ends more than this fraction below its
+        starting W; between the two it stabilized.
+    horizon : int, default 30
+        Years simulated.
+    nPaths : int, default 200
+        Number of simulated (Monte Carlo) paths.
+    seed : int, default 42
+        Seed of the random number generator (Mulberry32); the same seed
+        gives the same forecast.
+    """
 
     population: float = 500
     sqftPerResident: float = 300
@@ -166,14 +251,52 @@ class WmtrParams:
     seed: int = 42
 
 
+#: The engine's default parameters: ``WmtrParams()`` with nothing changed.
 DEFAULT_WMTR_PARAMS = WmtrParams()
+#: The parameters a council intervention may shift (the ``param`` choices of ``apply_intervention``).
 INTERVENTION_PARAMS = ["alphaM", "alphaT", "alphaR", "wF", "wRel", "wS", "pProduction", "pFamily", "pReligion", "pSpatial", "pLeisure", "initFamily", "initReligion", "shock"]
 
 _H0, _BETA_W = 0.02, 2.0
 
 
 def classify(w_hist: Sequence[float], w0: float, collapse: float = 0.3, recovery: int = 5, growth: float = 0.2, stability: float = 0.1) -> str:
-    """Outcome of a wealth path: collapsed (below collapse·W₀ for `recovery` consecutive years), grew, declined or stabilized."""
+    """Label one wealth path with its outcome: collapsed, grew, declined or stabilized.
+
+    The tests are applied in this order:
+
+    * ``"collapsed"``: wealth stayed below ``collapse`` × ``w0`` for
+      ``recovery`` years in a row at any point of the path;
+    * ``"grew"``: the last value is above ``w0`` × (1 + ``growth``);
+    * ``"declined"``: the last value is below ``w0`` × (1 − ``stability``);
+    * ``"stabilized"``: anything else.
+
+    Parameters
+    ----------
+    w_hist : sequence of float
+        Wealth W by year, year 0 first.
+    w0 : float
+        The starting wealth the path is compared with.
+    collapse : float, default 0.3
+        The collapse level as a fraction of ``w0``.
+    recovery : int, default 5
+        Consecutive years below the collapse level that make a collapse.
+    growth : float, default 0.2
+        The rise over ``w0``, as a fraction, beyond which the path grew.
+    stability : float, default 0.1
+        The fall below ``w0``, as a fraction, beyond which the path
+        declined.
+
+    Returns
+    -------
+    str
+        ``"collapsed"``, ``"grew"``, ``"declined"`` or ``"stabilized"``.
+
+    Examples
+    --------
+    >>> import scelo as sc
+    >>> sc.classify([1, 1.1, 1.3], 1)
+    'grew'
+    """
     run = 0
     for w in w_hist:
         if w < collapse * w0:
@@ -266,6 +389,39 @@ def _percentile(sorted_col: np.ndarray, pct: float) -> float:
 
 @dataclass
 class WmtrResult:
+    """Hold a finished W(M, T, R) forecast: the year-by-year table, the share of paths with each outcome and what drove the change in wealth.
+
+    ``sc.wmtr`` and ``sc.run_wmtr`` return one; printing it shows a one-line
+    summary and the table.
+
+    Attributes
+    ----------
+    params : WmtrParams
+        The parameters the forecast ran with.
+    paths : list of dict
+        One entry per simulated path: ``w``, ``m``, ``t``, ``r`` (wealth and
+        the three capitals by year), ``surv`` (survival probability by
+        year) and ``outcome``.
+    table : Table
+        One row per year, year 0 first: ``year``; ``mean_W`` and ``p10_W``,
+        ``p25_W``, ``p75_W``, ``p90_W`` (the mean and the 10th, 25th, 75th
+        and 90th percentiles of wealth across paths); ``survival`` (mean
+        probability of having survived to that year); ``mean_M``,
+        ``mean_T``, ``mean_R`` (the mean of each capital).
+    outcome_fractions : dict
+        The share of paths that ``grew``, ``stabilized``, ``declined`` and
+        ``collapsed``.
+    dominant : str
+        The most common outcome.
+    w0 : float
+        Wealth at year 0.
+    drivers : dict
+        How much of the mean change in ln W came from each capital: ``M``,
+        ``T``, ``R`` and their sum ``net`` (see ``driver_contributions``).
+    survival : float
+        Mean survival probability at the horizon (a property).
+    """
+
     params: WmtrParams
     paths: List[Dict[str, Any]]
     table: Table
@@ -284,7 +440,40 @@ class WmtrResult:
 
 
 def run_wmtr(params: WmtrParams) -> WmtrResult:
-    """Run the Monte Carlo for explicit parameters (see :func:`wmtr` for the convenient form)."""
+    """Run the W(M, T, R) survival forecast for a full set of parameters and summarise the simulated paths.
+
+    ``sc.wmtr`` is the convenient form (scenario text, a data row, or
+    parameters by name); this is the engine it calls. Each of ``nPaths``
+    paths starts from the same position and is carried forward one year at
+    a time for ``horizon`` years: material capital grows with the time put
+    into production and drains a little, shocks arrive at random and cut
+    material capital, productive time, family or religious capital, and
+    wealth W = M^αM · T^αT · R^αR is recomputed. A yearly hazard of
+    0.02 × (W / W₀)^−2 accumulates into the survival probability, so
+    survival falls faster the further wealth drops below where it started.
+
+    Parameters
+    ----------
+    params : WmtrParams
+        Every setting of the forecast (see ``WmtrParams``).
+
+    Returns
+    -------
+    WmtrResult
+        ``.table`` is the year-by-year table (mean and percentiles of
+        wealth, survival, the mean of each capital); ``.outcome_fractions``
+        the share of paths that grew, stabilized, declined and collapsed;
+        ``.dominant`` the most common outcome; ``.drivers`` the split of
+        the change in wealth between M, T and R; ``.survival`` the survival
+        probability at the horizon. The table's notes say the same in
+        words.
+
+    Examples
+    --------
+    >>> import scelo as sc
+    >>> r = sc.run_wmtr(sc.WmtrParams(shock="severe", horizon=10, nPaths=50))
+    >>> r.outcome_fractions
+    """
     rand = mulberry32(params.seed)
     paths = [_run_one_path(params, rand) for _ in range(params.nPaths)]
     T = params.horizon + 1
@@ -324,7 +513,32 @@ def run_wmtr(params: WmtrParams) -> WmtrResult:
 
 
 def driver_contributions(r: WmtrResult, up_to: Optional[int] = None) -> Dict[str, float]:
-    """Exact decomposition ln W_T − ln W_0 = αM·Δln M + αT·Δln T + αR·Δln R, averaged over paths."""
+    """Split the change in wealth over a forecast into the parts due to material capital, time and relational capital.
+
+    Because W = M^αM · T^αT · R^αR, the change in its logarithm splits
+    exactly: ln W_T − ln W_0 = αM·Δln M + αT·Δln T + αR·Δln R. Each term is
+    worked out per path and averaged over the paths. A negative figure
+    means that capital pulled wealth down.
+
+    Parameters
+    ----------
+    r : WmtrResult
+        A forecast from ``sc.wmtr`` or ``sc.run_wmtr``.
+    up_to : int, optional
+        The year to measure the change up to. Left out, the horizon.
+
+    Returns
+    -------
+    dict
+        ``M``, ``T`` and ``R`` (each capital's contribution to the mean
+        change in ln W) and ``net`` (the mean change in ln W itself, which
+        the three add up to).
+
+    Examples
+    --------
+    >>> import scelo as sc
+    >>> sc.driver_contributions(sc.wmtr(nPaths=50))
+    """
     p = r.params
     a_sum = (p.alphaM + p.alphaT + p.alphaR) or 1
     aM, aT, aR = p.alphaM / a_sum, p.alphaT / a_sum, p.alphaR / a_sum
@@ -341,6 +555,20 @@ def driver_contributions(r: WmtrResult, up_to: Optional[int] = None) -> Dict[str
 
 
 def dominant_driver(r: WmtrResult) -> str:
+    """Name the capital that moved wealth the most over a forecast: material (M), time (T) or relational (R).
+
+    Parameters
+    ----------
+    r : WmtrResult
+        A forecast from ``sc.wmtr`` or ``sc.run_wmtr``.
+
+    Returns
+    -------
+    str
+        ``"M"``, ``"T"`` or ``"R"``: the capital whose contribution in
+        ``driver_contributions(r)`` is largest in absolute size, whether it
+        pushed wealth up or down.
+    """
     c = driver_contributions(r)
     return max(("M", "T", "R"), key=lambda k: abs(c[k]))
 
@@ -378,7 +606,58 @@ def _fnv1a(s: str) -> int:
 
 
 def derive_config(scenario: str, **overrides: Any) -> WmtrParams:
-    """The IDE's forecast-family heuristic: shock severity, domain α presets, horizon and a scenario-specific seed from the text."""
+    """Read a scenario written in plain words and set the forecast parameters from the cue words it contains.
+
+    This is the fixed rule the IDE's forecast uses; no language model is
+    involved, so the same sentence always gives the same parameters. Cues
+    are matched as whole words, any case (a trailing ``*`` below means
+    "words starting with"):
+
+    * shock environment: ``"severe"`` on ``catastroph*``, war, warfare,
+      pandemic, famine, ``collapse*``, severe, crisis, crises, depression,
+      shock, downgrade, cliff; ``"mild"`` on mild, calm, stable, benign,
+      orderly, normal; otherwise ``"moderate"``;
+    * capital weights (αM, αT, αR), first match wins: pension, scheme,
+      sponsor, covenant, db plan, annuity book give (0.35, 0.25, 0.40);
+      life book, life insurance, term life, ifrs 17, csm, solvency ii give
+      (0.50, 0.20, 0.30); ``reserv*``, ibnr, triangle, chain ladder,
+      bornhuetter give (0.55, 0.30, 0.15); rural, village, subsistence,
+      agrarian, farming give (0.30, 0.30, 0.40) with relational weights
+      (0.5, 0.3, 0.2) and 800 square feet per resident; urban, city,
+      cities, ``metropol*``, downtown give (0.50, 0.30, 0.20) and 220 square
+      feet per resident;
+    * horizon: 60 years on century, long-term, multi-generational; 10 on
+      next year, short term, immediate; otherwise 30;
+    * seed: a hash of the text (FNV-1a, modulo 9999), so each scenario has
+      its own repeatable random stream; 200 paths.
+
+    Parameters
+    ----------
+    scenario : str
+        The scenario in words, for example
+        ``"rural village under a severe drought"``.
+    **overrides
+        Any parameter set by hand, which wins over the text: a
+        ``WmtrParams`` field (``alphaM``, ``shock``, ``horizon``,
+        ``nPaths``, ``seed``, ...) under its own name, any case, or under
+        its column name (``alpha_m``, ``n_paths``, ``init_family``, ...).
+
+    Returns
+    -------
+    WmtrParams
+        The parameters, ready for ``sc.run_wmtr``.
+
+    Raises
+    ------
+    KeyError
+        An override is not a forecast parameter.
+
+    Examples
+    --------
+    >>> import scelo as sc
+    >>> sc.derive_config("rural village under a severe drought").shock
+    'severe'
+    """
     base = WmtrParams()
     if _kw(scenario, ["catastroph*", "war", "warfare", "pandemic", "famine", "collapse*", "severe", "crisis", "crises", "depression", "shock", "downgrade", "cliff"]):
         base.shock = "severe"
@@ -448,13 +727,70 @@ def _config_from_row(row: pd.Series) -> Dict[str, Any]:
 
 @tool
 def wmtr(scenario: Union[str, pd.DataFrame, pd.Series, WmtrParams, None] = None, **overrides: Any) -> WmtrResult:
-    """Forecast an entity's survival: ``wmtr("pension scheme, sponsor covenant weakening")``, ``wmtr(df)`` (scenario row), ``wmtr(shock="severe", horizon=50)``.
+    """Forecast whether a community or an entity survives, by simulating its wealth W(M, T, R) year by year under random shocks.
 
-    Returns a result whose table is the year-by-year mean / p10 / p25 / p75 /
-    p90 wealth, survival and the M, T, R means; outcome fractions, the
-    dominant outcome and the driver decomposition sit in the notes and
-    ``attrs``. Parameters may be given by engine name (``alphaM``) or column
-    name (``alpha_m``).
+    W is wealth in the widest sense, built from material capital M, time T
+    and relational capital R (family, religion, living space):
+    W = M^αM · T^αT · R^αR. Many paths are simulated (Monte Carlo); on each,
+    shocks arrive at random and cut one of the capitals, and the further W
+    falls below where it started the higher the yearly chance of failure.
+    The result says how wealth and the survival probability develop, what
+    share of paths grew, stabilized, declined or collapsed, and which
+    capital drove the change. It runs on this machine and needs no server.
+
+    Three ways to say what to forecast::
+
+        sc.wmtr("pension scheme, sponsor covenant weakening")   # in words
+        sc.wmtr(sc.sample("wmtr-scenarios"))                    # a row of parameters
+        sc.wmtr(shock="severe", horizon=50)                     # parameters by name
+
+    Parameters
+    ----------
+    scenario : str, DataFrame, Series, WmtrParams or None, optional
+        What to forecast:
+
+        * text: the parameters are set from its cue words (see
+          ``derive_config`` for the list) and the seed from a hash of the
+          text;
+        * a DataFrame (its first row is used) or a Series (one row): the
+          parameters are read from the columns ``alpha_m``, ``alpha_t``,
+          ``alpha_r``, ``w_f``, ``w_rel``, ``w_s``, ``p_production``,
+          ``p_family``, ``p_religion``, ``p_spatial``, ``p_leisure``,
+          ``init_family``, ``init_religion``, ``population``,
+          ``sqft_per_resident``, ``horizon``, ``n_paths``, ``shock`` and
+          ``seed``, as many as are there; the rest keep their defaults;
+        * a ``WmtrParams``: used as it is;
+        * ``None``: the defaults.
+    **overrides
+        Any parameter set by hand, on top of the above: a ``WmtrParams``
+        field under its own name (``alphaM``, ``nPaths``) or its column
+        name (``alpha_m``, ``n_paths``). ``shock`` takes ``"mild"``,
+        ``"moderate"`` or ``"severe"``. See ``WmtrParams`` for every
+        parameter and what it means.
+
+    Returns
+    -------
+    WmtrResult
+        ``.table`` has one row per year: ``year``, ``mean_W``, ``p10_W``,
+        ``p25_W``, ``p75_W``, ``p90_W`` (mean and percentiles of wealth
+        across paths), ``survival`` (mean survival probability) and
+        ``mean_M``, ``mean_T``, ``mean_R``. ``.outcome_fractions`` is the
+        share of paths that grew, stabilized, declined and collapsed,
+        ``.dominant`` the most common of them, ``.drivers`` the split of
+        the change in wealth between the three capitals and ``.survival``
+        the survival probability at the horizon. The same figures are in
+        the table's notes and ``attrs``.
+
+    Raises
+    ------
+    KeyError
+        An override is not a forecast parameter.
+
+    Examples
+    --------
+    >>> import scelo as sc
+    >>> r = sc.wmtr("rural village under a severe drought")
+    >>> r.dominant, round(r.survival, 3)
     """
     if isinstance(scenario, WmtrParams):
         params = replace(scenario, **_norm_overrides(overrides))
@@ -471,7 +807,49 @@ def wmtr(scenario: Union[str, pd.DataFrame, pd.Series, WmtrParams, None] = None,
 
 
 def apply_intervention(params: WmtrParams, param: str, direction: str = "increase", magnitude: str = "small") -> WmtrParams:
-    """A council intervention: shift one parameter by 0.07 (small) or 0.20 (large), or step the shock environment."""
+    """Change one forecast parameter by a fixed step, the way a council intervention does, and return the new parameters for a what-if run.
+
+    A numeric parameter moves up or down by 0.07 (small) or 0.20 (large)
+    and is kept between 0 and 1. The shock environment moves one level
+    along mild, moderate, severe.
+
+    Parameters
+    ----------
+    params : WmtrParams
+        The parameters to start from. They are not changed; a copy is
+        returned.
+    param : str
+        The parameter to shift, one of ``alphaM``, ``alphaT``, ``alphaR``
+        (weights of the three capitals), ``wF``, ``wRel``, ``wS`` (weights
+        of family, religion and space inside R), ``pProduction``,
+        ``pFamily``, ``pReligion``, ``pSpatial``, ``pLeisure`` (shares of
+        time), ``initFamily``, ``initReligion`` (starting levels) or
+        ``shock`` (the shock environment).
+    direction : str, default "increase"
+        ``"increase"`` raises the parameter (or moves ``shock`` towards
+        severe); any other value, written ``"decrease"``, lowers it (or
+        moves ``shock`` towards mild).
+    magnitude : str, default "small"
+        ``"small"`` is a step of 0.07; any other value, written
+        ``"large"``, a step of 0.20. Not used for ``shock``.
+
+    Returns
+    -------
+    WmtrParams
+        A copy of ``params`` with the one parameter changed.
+
+    Raises
+    ------
+    KeyError
+        ``param`` is not one of the names above.
+
+    Examples
+    --------
+    >>> import scelo as sc
+    >>> p = sc.apply_intervention(sc.WmtrParams(), "pFamily", "increase", "large")
+    >>> round(p.pFamily, 2)
+    0.45
+    """
     if param not in INTERVENTION_PARAMS:
         raise KeyError(f"param must be one of {', '.join(INTERVENTION_PARAMS)}")
     nxt = replace(params)
@@ -488,7 +866,39 @@ def apply_intervention(params: WmtrParams, param: str, direction: str = "increas
 
 @tool
 def sensitivity(scenario: Union[str, WmtrParams, None] = None, **overrides: Any) -> Table:
-    """Shock sensitivity: the same forecast under mild / moderate / severe shocks, outcome mix and survival side by side."""
+    """Run the same forecast under mild, moderate and severe shocks and set the three results side by side.
+
+    It answers "how much does the outcome depend on how rough the
+    environment is": everything is held fixed (including the seed) except
+    the shock environment.
+
+    Parameters
+    ----------
+    scenario : str, WmtrParams or None, optional
+        The forecast to stress: scenario text (parameters from its cue
+        words, as in ``sc.wmtr``), a ``WmtrParams``, or ``None`` for the
+        defaults. Its own shock setting is replaced by each of the three in
+        turn.
+    **overrides
+        Parameters set by hand, as in ``sc.wmtr`` (``horizon=50``,
+        ``nPaths=500``). They are not applied when ``scenario`` is a
+        ``WmtrParams``: change that object instead.
+
+    Returns
+    -------
+    Table
+        Three rows, ``shock`` = mild, moderate, severe: ``grew``,
+        ``stabilized``, ``declined``, ``collapsed`` (share of paths with
+        each outcome), ``survival`` (survival probability at the horizon)
+        and ``W/W0`` (mean wealth at the horizon over starting wealth). The
+        note gives the collapse share under severe shocks minus that under
+        mild shocks.
+
+    Examples
+    --------
+    >>> import scelo as sc
+    >>> sc.sensitivity("pension scheme, sponsor covenant weakening")
+    """
     base = scenario if isinstance(scenario, WmtrParams) else (derive_config(scenario, **overrides) if isinstance(scenario, str) else replace(WmtrParams(), **_norm_overrides(overrides)))
     rows = []
     for env in ("mild", "moderate", "severe"):

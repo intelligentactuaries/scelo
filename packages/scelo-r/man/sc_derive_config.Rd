@@ -7,17 +7,46 @@
 sc_derive_config(scenario, ...)
 }
 \arguments{
-\item{scenario}{Free text describing the entity and its situation.}
+\item{scenario}{The scenario in words, for example
+\code{"rural village under a severe drought"}.}
 
-\item{...}{Parameter overrides by engine name (\code{alphaM}) or column name (\code{alpha_m}).}
+\item{...}{Any parameter set by hand, which wins over the text: an
+argument of \code{\link[=sc_wmtr_params]{sc_wmtr_params()}} (\code{alphaM}, \code{shock}, \code{horizon}, \code{nPaths},
+\code{seed}, ...) under its own name, any case, or under its column name
+(\code{alpha_m}, \code{n_paths}, \code{init_family}, ...). An unknown name is an
+error.}
 }
 \value{
-A \code{scelo_wmtr_params}.
+A \code{scelo_wmtr_params}, ready for \code{\link[=sc_run_wmtr]{sc_run_wmtr()}}.
 }
 \description{
-The IDE's forecast-family heuristic: shock severity, domain alpha
-presets, horizon and a scenario-specific seed from the text (word-bounded
-cue matching; FNV-1a hash modulo 9999 for the seed).
+Reads a scenario written in plain words and sets the forecast parameters
+from the cue words it contains.
+}
+\details{
+This is the fixed rule the IDE's forecast uses; no language model is
+involved, so the same sentence always gives the same parameters. Cues are
+matched as whole words, any case (a trailing \code{*} below means "words
+starting with"):
+\itemize{
+\item shock environment: \code{"severe"} on \verb{catastroph*}, war, warfare, pandemic,
+famine, \verb{collapse*}, severe, crisis, crises, depression, shock,
+downgrade, cliff; \code{"mild"} on mild, calm, stable, benign, orderly,
+normal; otherwise \code{"moderate"};
+\item capital weights (alphaM, alphaT, alphaR), first match wins: pension,
+scheme, sponsor, covenant, db plan, annuity book give (0.35, 0.25,
+0.40); life book, life insurance, term life, ifrs 17, csm, solvency ii
+give (0.50, 0.20, 0.30); \verb{reserv*}, ibnr, triangle, chain ladder,
+bornhuetter give (0.55, 0.30, 0.15); rural, village, subsistence,
+agrarian, farming give (0.30, 0.30, 0.40) with relational weights (0.5,
+0.3, 0.2) and 800 square feet per resident; urban, city, cities,
+\verb{metropol*}, downtown give (0.50, 0.30, 0.20) and 220 square feet per
+resident;
+\item horizon: 60 years on century, long-term, multi-generational; 10 on next
+year, short term, immediate; otherwise 30;
+\item seed: a hash of the text (FNV-1a, modulo 9999), so each scenario has
+its own repeatable random stream; 200 paths.
+}
 }
 \examples{
 sc_derive_config("rural village facing a severe drought")

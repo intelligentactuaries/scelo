@@ -13,16 +13,34 @@
 
 #' Stamp a table as hard data
 #'
-#' Content hash, timestamp, scelo and R versions, the last 12 audit entries
-#' and an optional assumption set travel with the table from here on
-#' (`sc_provenance()` reads them back, `sc_verify()` checks the hash).
-#' @param table A data frame or `scelo_table`.
-#' @param title Title to set (keeps the table's own when `NULL`).
-#' @param basis Basis line to set.
-#' @param note A note to append.
-#' @param assumptions A named list recorded in the stamp.
-#' @return The `scelo_table`, stage `"hard"`, with a `provenance` attribute:
-#'   `hash`, `at`, `scelo`, `r`, `rows`, `columns`, `trail`, `assumptions`.
+#' Stamps a table as a finished result ("hard data") by attaching a record
+#' of what it contains and how it was produced. The stamp (the table's
+#' `provenance`) holds a fingerprint of the table's content, the time, the
+#' software versions, the latest steps of the audit trail and any
+#' assumptions you name. From then on the table prints and exports with that
+#' line, [sc_provenance()] reads the stamp back and [sc_verify()] tells
+#' whether the numbers have been changed since.
+#' @param table The result to stamp: a data frame (wrapped as a
+#'   `scelo_table`) or a `scelo_table`.
+#' @param title A one-line title to set on the table. `NULL` (the default)
+#'   keeps its own.
+#' @param basis A one-line statement of the basis the numbers rest on (for
+#'   example `"chain ladder, paid, volume-weighted factors"`). `NULL` keeps
+#'   its own.
+#' @param note One caveat to add to the table's notes.
+#' @param assumptions The assumptions behind the numbers, as a named list
+#'   (for example `list(discount_rate = 0.04, tail = 1.02)`); stored in the
+#'   stamp.
+#' @return The `scelo_table` with stage `"hard"` and a `provenance`
+#'   attribute holding:
+#'   * `hash`: the content hash of the table's cells and column names (an
+#'     MD5 fingerprint, 32 characters, that changes if any value changes).
+#'   * `at`: when it was stamped (UTC, ISO 8601).
+#'   * `scelo`, `r`: the versions used.
+#'   * `rows`, `columns`: its size and column names.
+#'   * `trail`: the last 12 audit entries (function, time, input and output
+#'     hashes), that is, the steps that led here.
+#'   * `assumptions`: the list you passed, when given.
 #' @examples
 #' t <- sc_hard(data.frame(x = 1:3), title = "three rows", assumptions = list(i = 0.04))
 #' sc_provenance(t)$hash
@@ -51,9 +69,13 @@ sc_hard <- function(table, title = NULL, basis = NULL, note = NULL, assumptions 
 
 #' Provenance of a hard table
 #'
-#' The stamp [sc_hard()] wrote (an empty list when the table was never stamped).
-#' @param table Any object.
-#' @return A list.
+#' Reads back the stamp [sc_hard()] put on a table: its content hash, time,
+#' versions, audit steps and assumptions.
+#' @param table Usually a `scelo_table`. Any other object is accepted and
+#'   simply has no stamp.
+#' @return A list with the entries described under [sc_hard()] (`hash`,
+#'   `at`, `scelo`, `r`, `rows`, `columns`, `trail`, and `assumptions` when
+#'   given); an empty list when the table was never stamped.
 #' @examples
 #' sc_provenance(sc_hard(data.frame(x = 1)))$rows
 #' @export
@@ -64,10 +86,13 @@ sc_provenance <- function(table) {
 
 #' Verify a hard table
 #'
-#' `TRUE` when a stamped table's content still hashes to its provenance hash
-#' (it has not been edited since).
-#' @param table A `scelo_table`.
-#' @return `TRUE` or `FALSE`.
+#' Checks that a stamped table still holds exactly the numbers it held when
+#' it was stamped. The table's content is hashed again and compared with the
+#' content hash in its stamp. Any change to a value, a column name or the
+#' number of rows makes the check fail.
+#' @param table A `scelo_table` stamped by [sc_hard()].
+#' @return `TRUE` when the content matches the stamp; `FALSE` when it has
+#'   changed, or when the table was never stamped.
 #' @examples
 #' t <- sc_hard(data.frame(x = 1:3))
 #' sc_verify(t)
@@ -81,11 +106,17 @@ sc_verify <- function(table) {
 
 #' Export a table
 #'
-#' Write a table by extension (`.csv` `.tsv` `.rds` `.json` `.md` `.html`);
-#' notes and provenance go with `.md` / `.html`. The same as [sc_save()].
+#' Writes one table to a file, in the format its extension names (the same
+#' as [sc_save()]).
 #' @param table A data frame or `scelo_table`.
-#' @param path Destination.
-#' @param ... Passed to the writer.
+#' @param path Where to write it. The extension decides the format:
+#'   * `.csv`, `.txt`: comma-separated text; `.tsv`: tab-separated text.
+#'   * `.rds`: the R object itself, Scelo attributes included.
+#'   * `.json`: an array of row objects (needs the jsonlite package).
+#'   * `.md`: a Markdown table; `.html`, `.htm`: an HTML page. For a
+#'     `scelo_table` these two also carry the title, basis, notes and
+#'     provenance line. The text formats above hold the values only.
+#' @param ... Passed to the writer (see [sc_save()]).
 #' @return The path, invisibly.
 #' @examples
 #' p <- sc_export(sc_hard(data.frame(x = 1:3)), file.path(tempdir(), "x.csv"))
@@ -97,19 +128,28 @@ sc_export <- function(table, path, ...) sc_save(table, path, ...)
 
 #' Assemble a board pack
 #'
-#' A report from tables (and free-text sections given as strings): title,
-#' generated line, optional executive summary, every table with its basis,
-#' notes and provenance line, the audit trail and a footer. Returns
-#' Markdown; writes HTML when `to` ends in `.html`. Unstamped tables are
-#' stamped first when `stamp` is `TRUE`.
-#' @param ... Tables (`scelo_table`, data frames, or Scelo results carrying a
-#'   `$table`) and strings (Markdown sections).
-#' @param title Report title.
-#' @param to File to write (`.md`, or `.html` / `.htm` for HTML).
-#' @param summary Executive summary text.
-#' @param author Author line.
-#' @param stamp Stamp unstamped tables with [sc_hard()].
-#' @return The Markdown text (invisibly when `to` is given).
+#' Assembles a report (a "board pack") from tables and text sections, as
+#' Markdown, and optionally writes it to a Markdown or HTML file. The report
+#' has a title, a "generated" line (time, scelo version, author), an
+#' optional executive summary, then each item in the order given: a table
+#' prints its title, basis, the figures, its notes and its provenance line;
+#' a string is inserted as it is (write Markdown). It ends with the audit
+#' trail (the last 40 steps) and a footer.
+#' @param ... The sections, in order: `scelo_table`s, data frames (titled
+#'   `Table 1`, `Table 2`, and so on), Scelo results carrying a `$table`,
+#'   and strings (free-text Markdown sections).
+#' @param title The report's heading.
+#' @param to A file to write the report to. A name ending in `.html` or
+#'   `.htm` is written as a self-contained HTML page; any other name (`.md`)
+#'   is written as Markdown. `NULL` (the default) writes nothing.
+#' @param summary Text for an "Executive summary" section placed before the
+#'   tables.
+#' @param author A name added to the "generated" line.
+#' @param stamp `TRUE` (the default) stamps every table that has no
+#'   provenance yet with [sc_hard()], so each one prints with its content
+#'   hash. `FALSE` prints unstamped tables without that line.
+#' @return The report as one string of Markdown (invisibly when `to` is
+#'   given, and also when an HTML file was written).
 #' @examples
 #' md <- sc_report(sc_hard(data.frame(x = 1:3), title = "three rows"), "## Note\n\ntext", title = "Pack", summary = "ok")
 #' cat(substr(md, 1, 60))
@@ -245,14 +285,23 @@ sc_report <- function(..., title = "Board pack", to = NULL, summary = NULL, auth
 
 #' Snapshots: a named copy of a frame on disk
 #'
-#' `sc_snapshot()` keeps a copy under `~/.scelo/snapshots` (or
-#' `$SCELO_HOME/snapshots`) as RDS with a JSON sidecar (name, time, rows,
-#' cols, hash) so a step can be undone later; `sc_restore()` loads one back
-#' (RDS, or a CSV written by the Python package); `sc_snapshots()` lists them.
-#' @param df A data frame.
-#' @param name Snapshot name.
-#' @return `sc_snapshot()` the file path (invisibly); `sc_restore()` the data
-#'   frame; `sc_snapshots()` a data frame of `name`, `at`, `rows`, `cols`, `hash`.
+#' `sc_snapshot()` saves a named copy of a data frame on disk so that you
+#' can come back to it later (an undo point before a risky step);
+#' `sc_restore()` loads one back; `sc_snapshots()` lists them.
+#'
+#' Snapshots live in `~/.scelo/snapshots`, or in `$SCELO_HOME/snapshots`
+#' when the `SCELO_HOME` environment variable is set. Each is an RDS file
+#' with a small JSON file beside it (name, time, rows, columns, content
+#' hash). Saving under a name that exists replaces that snapshot.
+#' `sc_restore()` also reads a snapshot the Python package saved as CSV.
+#' @param df The data frame to keep.
+#' @param name The snapshot's name (used as the file name; `sc_restore()`
+#'   takes the same name).
+#' @return `sc_snapshot()` the path of the RDS file written (invisibly);
+#'   `sc_restore()` the saved data frame (an error when there is no snapshot
+#'   of that name); `sc_snapshots()` a data frame with one row per snapshot:
+#'   `name`, `at` (when it was saved, UTC), `rows`, `cols` and `hash` (the
+#'   content hash of the saved frame).
 #' @examples
 #' Sys.setenv(SCELO_HOME = tempdir())
 #' sc_snapshot(sc_sample("claims"), "claims0")

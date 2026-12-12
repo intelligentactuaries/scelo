@@ -7,20 +7,31 @@
 sc_aggregate_scr(modules, corr = NULL)
 }
 \arguments{
-\item{modules}{Named numeric vector (or named list) of capital charges.}
+\item{modules}{The capital charge of each module, by name: a named numeric
+vector or named list, for example
+\code{c(mortality = 100, lapse = 200, expense = 80)}.}
 
-\item{corr}{Correlation matrix (or data frame) with module names as
-dimnames; \code{NULL} for \link{SC_SII_LIFE_CORR}.}
+\item{corr}{Correlation matrix (or data frame) with the module names as
+row and column names. Left \code{NULL}, \link{SC_SII_LIFE_CORR} is used
+(mortality, longevity, disability, lapse, expense, revision, cat);
+\link{SC_SII_NONLIFE_CORR} and \link{SC_SII_BSCR_CORR} are also provided. A module
+whose name is not in the matrix is treated as uncorrelated with the
+others.}
 }
 \value{
-A \code{scelo_table} with \code{module}, \code{charge}, \code{marginal}, \code{share} and
-the rows \code{sum}, \code{SCR}, \code{diversification}.
+A \code{scelo_table} with one row per module and columns \code{module},
+\code{charge}, \code{marginal} (the module's Euler contribution
+v_i * (rho v)_i / SCR; these sum to the SCR) and \code{share} (marginal /
+SCR), followed by the rows \code{sum} (the undiversified total), \code{SCR} and
+\code{diversification} (SCR − sum, negative when there is a benefit).
 }
 \description{
-SCR = sqrt(v' rho v) of module capital charges with a correlation matrix
-(default: the SII life matrix). Modules absent from the matrix are treated
-as uncorrelated with the rest (rho = 0); the table shows each module's
-charge, its marginal (Euler) contribution v_i * (rho v)_i / SCR and the
+Combines the capital charges of several risks into one solvency capital
+requirement (SCR), allowing for the correlations between them.
+SCR = sqrt(v' rho v), where v holds the charge of each risk module and rho
+is their correlation matrix: the square-root formula of the Solvency II
+(SII) standard formula. Because the risks are not perfectly correlated the
+SCR is below the plain sum of the charges; the difference is the
 diversification benefit.
 }
 \examples{

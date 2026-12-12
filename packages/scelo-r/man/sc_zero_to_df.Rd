@@ -10,19 +10,20 @@ sc_zero_to_df(z, t)
 sc_df_to_zero(p, t)
 }
 \arguments{
-\item{z}{Zero rate(s).}
+\item{z}{Zero rate(s) as decimals.}
 
-\item{t}{Tenor(s).}
+\item{t}{Tenor(s) in years, one per rate or factor (or one for all).}
 
-\item{p}{Discount factor(s).}
+\item{p}{Discount factor(s): the value today of 1 paid at time \code{t}.}
 }
 \value{
-A numeric vector.
+A numeric vector: the discount factor(s), or the zero rate(s) as
+decimals.
 }
 \description{
-\code{sc_zero_to_df()} gives the discount factor of an annual-compound zero
-rate, (1+z)^(−t); \code{sc_df_to_zero()} the zero rate of a discount factor,
-p^(−1/t) − 1.
+\code{sc_zero_to_df()} converts a zero rate (spot rate, annual-compound) to a
+discount factor, (1+z)^(−t); \code{sc_df_to_zero()} converts a discount factor
+to the zero rate it implies, p^(−1/t) − 1.
 }
 \examples{
 sc_zero_to_df(0.05, 1:3)

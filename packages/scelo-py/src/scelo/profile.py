@@ -82,7 +82,33 @@ _HIST_BINS = 12
 # ── scalar helpers ──────────────────────────────────────────────────────────
 
 def quantile(values: Sequence[float], q: Union[float, Sequence[float]]) -> Union[float, np.ndarray]:
-    """Type-7 quantile (R default, numpy default): linear interpolation on (n−1)·q."""
+    """Compute one or more quantiles of a set of numbers (the median is the 0.5 quantile), ignoring missing and non-numeric values.
+
+    Uses the "type 7" definition, the default in R, numpy and Excel's
+    ``PERCENTILE.INC``: the values are sorted and the quantile is read at
+    position (n − 1)·q, interpolating linearly between neighbours. Every
+    Scelo quartile, fence and median is this quantile.
+
+    Parameters
+    ----------
+    values : sequence of numbers or Series
+        The data. Missing values, infinities and cells that are not
+        numbers are left out.
+    q : float or sequence of float
+        The probability or probabilities wanted, each between 0 and 1
+        (0.25 = lower quartile, 0.5 = median, 0.75 = upper quartile).
+
+    Returns
+    -------
+    float or numpy.ndarray
+        One number for a single ``q``, an array for several. 0 (or an
+        array of zeros) when ``values`` has no usable number.
+
+    Examples
+    --------
+    >>> sc.quantile([1, 2, 3, 4], 0.5)
+    2.5
+    """
     arr = _finite(values)
     if arr.size == 0:
         return 0.0 if np.isscalar(q) else np.zeros(len(q))  # type: ignore[arg-type]
@@ -90,11 +116,35 @@ def quantile(values: Sequence[float], q: Union[float, Sequence[float]]) -> Union
 
 
 def box(values: Sequence[float]) -> Optional[Dict[str, Any]]:
-    """Tukey box statistics: ``lo q1 median q3 hi`` whiskers, fences, and the outliers outside them.
+    """Compute the numbers a box plot is drawn from: quartiles, whiskers, fences and the outliers beyond them.
 
-    When the IQR is 0 (≥ 50 % identical values) the fences collapse onto the
-    quartiles, so no outlier classification is made and the whiskers span the
-    range: a discrete column must not light up a quarter of its rows.
+    This is Tukey's rule. The interquartile range (IQR) is q3 − q1; the
+    fences sit 1.5 IQR below q1 and above q3; values outside the fences
+    are outliers and the whiskers end at the most extreme values inside
+    them.
+
+    When the IQR is 0 (at least half the values are identical) the fences
+    would fall on the quartiles and flag everything else, so no outliers
+    are reported and the whiskers span the whole range: a column of
+    mostly-equal values must not light up a quarter of its rows.
+
+    Parameters
+    ----------
+    values : sequence of numbers or Series
+        The data. Missing and non-numeric values are left out.
+
+    Returns
+    -------
+    dict or None
+        ``None`` when there is no usable number. Otherwise a dict with
+        ``lo`` and ``hi`` (the whisker ends), ``q1``, ``median``, ``q3``,
+        ``lo_fence``, ``hi_fence``, ``iqr`` and ``outliers`` (a sorted
+        array of the values outside the fences).
+
+    Examples
+    --------
+    >>> sc.box([1, 2, 3, 4, 100])["outliers"]
+    array([100.])
     """
     arr = np.sort(_finite(values))
     if arr.size == 0:
@@ -116,19 +166,81 @@ def box(values: Sequence[float]) -> Optional[Dict[str, Any]]:
 
 
 def fences(values: Sequence[float], k: float = 1.5) -> Tuple[float, float]:
-    """The Tukey fences ``(q1 − k·IQR, q3 + k·IQR)``."""
+    """Compute the two cut-offs beyond which a value counts as an outlier (Tukey's fences).
+
+    The lower fence is q1 − k·IQR and the upper fence q3 + k·IQR, where q1
+    and q3 are the quartiles and IQR (the interquartile range) is q3 − q1.
+
+    Parameters
+    ----------
+    values : sequence of numbers or Series
+        The data. Missing and non-numeric values are left out.
+    k : float, default 1.5
+        How many interquartile ranges beyond the quartiles the fences
+        sit. 1.5 is the usual box-plot rule; 3 marks only "far out"
+        values.
+
+    Returns
+    -------
+    tuple of float
+        ``(lower fence, upper fence)``.
+
+    Examples
+    --------
+    >>> sc.fences([1, 2, 3, 4, 100])
+    (-1.0, 7.0)
+    """
     q1, q3 = quantile(values, [0.25, 0.75])
     return float(q1 - k * (q3 - q1)), float(q3 + k * (q3 - q1))
 
 
 def iqr(values: Sequence[float]) -> float:
-    """Interquartile range (type-7 quartiles)."""
+    """Compute the interquartile range (IQR): the upper quartile minus the lower quartile, the spread of the middle half of the data.
+
+    Parameters
+    ----------
+    values : sequence of numbers or Series
+        The data. Missing and non-numeric values are left out.
+
+    Returns
+    -------
+    float
+        q3 − q1, with the quartiles as :func:`quantile` computes them
+        (type 7).
+
+    Examples
+    --------
+    >>> sc.iqr([1, 2, 3, 4, 100])
+    2.0
+    """
     q1, q3 = quantile(values, [0.25, 0.75])
     return float(q3 - q1)
 
 
 def histogram(values: Sequence[float], bins: int = _HIST_BINS) -> pd.DataFrame:
-    """Equal-width histogram between min and max (the IDE's 12-bin sparkline); one row per bin."""
+    """Count how many values fall in each of a number of equal-width intervals between the smallest and the largest value.
+
+    Parameters
+    ----------
+    values : sequence of numbers or Series
+        The data. Missing and non-numeric values are left out.
+    bins : int, default 12
+        The number of intervals (12 is what Scelo IDE draws above each
+        numeric column).
+
+    Returns
+    -------
+    DataFrame
+        One row per interval with columns ``lo`` and ``hi`` (its lower and
+        upper edge) and ``count`` (the number of values in it; the last
+        interval includes its upper edge). An empty frame when there is
+        no usable number or every value is the same.
+
+    Examples
+    --------
+    >>> sc.histogram([1, 2, 3, 4, 100], bins=4)["count"].tolist()
+    [4, 0, 0, 1]
+    """
     arr = _finite(values)
     if arr.size == 0 or arr.max() == arr.min():
         return pd.DataFrame(columns=["lo", "hi", "count"])
@@ -157,19 +269,85 @@ def _moments(arr: np.ndarray) -> Dict[str, Optional[float]]:
 
 
 def skew(values: Sequence[float]) -> Optional[float]:
-    """Adjusted Fisher–Pearson skewness G1 (what R's e1071 type 2, SAS and Excel report); None if n < 3 or constant."""
+    """Measure how lopsided a distribution is: 0 for a symmetric one, positive for a long right tail, negative for a long left tail.
+
+    This is the adjusted Fisher-Pearson sample skewness G1, the
+    small-sample-corrected figure that Excel's ``SKEW``, SAS and R's
+    ``e1071::skewness(type = 2)`` report.
+
+    Parameters
+    ----------
+    values : sequence of numbers or Series
+        The data. Missing and non-numeric values are left out.
+
+    Returns
+    -------
+    float or None
+        The skewness; ``None`` with fewer than 3 values or when every
+        value is the same.
+
+    Examples
+    --------
+    >>> round(sc.skew([1, 2, 3, 4, 100]), 3)
+    2.232
+    """
     arr = _finite(values)
     return _moments(arr)["skewness"] if arr.size else None
 
 
 def kurt(values: Sequence[float]) -> Optional[float]:
-    """Adjusted excess kurtosis G2 (normal ≈ 0); None if n < 4 or constant."""
+    """Measure how heavy the tails of a distribution are compared with a normal distribution (excess kurtosis: about 0 for a normal, positive for heavier tails).
+
+    This is the adjusted sample excess kurtosis G2, the
+    small-sample-corrected figure that Excel's ``KURT``, SAS and R's
+    ``e1071::kurtosis(type = 2)`` report.
+
+    Parameters
+    ----------
+    values : sequence of numbers or Series
+        The data. Missing and non-numeric values are left out.
+
+    Returns
+    -------
+    float or None
+        The excess kurtosis; ``None`` with fewer than 4 values or when
+        every value is the same.
+
+    Examples
+    --------
+    >>> round(sc.kurt([1, 2, 3, 4, 100]), 3)
+    4.987
+    """
     arr = _finite(values)
     return _moments(arr)["kurtosis"] if arr.size else None
 
 
 def jarque_bera(values: Sequence[float]) -> Optional[Tuple[float, float]]:
-    """Jarque–Bera ``(statistic, p)`` on the unadjusted g1 / g2; None below n = 8."""
+    """Test whether a set of numbers could have come from a normal distribution (the Jarque-Bera test).
+
+    The statistic is n/6 · (g1² + g2²/4), where g1 and g2 are the plain
+    (unadjusted) sample skewness and excess kurtosis. Under normality it
+    follows a chi-square distribution with 2 degrees of freedom, which
+    gives the p-value. A small p-value (below 0.05, say) is evidence
+    against normality.
+
+    Parameters
+    ----------
+    values : sequence of numbers or Series
+        The data. Missing and non-numeric values are left out.
+
+    Returns
+    -------
+    tuple of float, or None
+        ``(statistic, p_value)``; ``None`` with fewer than 8 values or
+        when every value is the same.
+
+    Examples
+    --------
+    >>> stat, p = sc.jarque_bera(range(10))
+    >>> round(stat, 3), round(p, 3)
+    (0.624, 0.732)
+    """
     arr = _finite(values)
     return _moments(arr)["jb"] if arr.size else None
 
@@ -196,7 +374,39 @@ def _is_missing(v: Any) -> bool:
 
 
 def column_type(col: pd.Series) -> str:
-    """``number`` / ``date`` / ``string`` / ``bool`` under Scelo's rules (80 % numeric; strict ISO date probe)."""
+    """Decide what kind of data a column holds, by Scelo's rules: number, date, string or bool.
+
+    Scelo types a column by what most of its cells are, not by the pandas
+    dtype alone, so a text column that is nearly all numbers is still
+    treated as numeric. Missing cells (null or empty string) are ignored.
+
+    Parameters
+    ----------
+    col : Series
+        The column. Any pandas dtype is accepted (nullable, categorical
+        and Arrow-backed columns are read as plain columns first).
+
+    Returns
+    -------
+    str
+        One of:
+
+        * ``"bool"``: a boolean column.
+        * ``"number"``: a numeric column, or a text column in which at
+          least 80 % of the non-missing cells are numbers or number text
+          (``"12"``, ``"3.5"``; not ``"007"``, ``"R 12"`` or ``"12%"``).
+        * ``"date"``: a datetime column, or a text column in which at
+          least 80 % of a probe of up to 200 text cells (and at least 8)
+          are ISO dates, year first: ``2024-01-31`` or ``2024/01/31``,
+          with or without a time. Other date layouts (``31/01/2024``)
+          count as strings until ``scelo.clean`` parses them.
+        * ``"string"``: anything else, including a column with no values.
+
+    Examples
+    --------
+    >>> sc.column_type(pd.Series(["1", "2", "3", "4", "n/a?"]))
+    'number'
+    """
     col = plain(col)
     if pd.api.types.is_bool_dtype(col):
         return "bool"
@@ -284,12 +494,59 @@ def _profile_column(col: pd.Series) -> Dict[str, Any]:
 
 @tool
 def profile(df: pd.DataFrame, columns: Optional[Sequence[str]] = None) -> Table:
-    """Per-column summary: type, count, missing, unique, min / q1 / median / q3 / max, fences, outliers, top values.
+    """Summarise every column of a frame in one row: its type, how much is missing, how many distinct values, and its distribution.
 
-    The same numbers the IDE's column headers show. Numeric columns carry the
-    Tukey five-number summary and fences; categoricals the top 8 values;
-    dates the range and per-year counts. ``mixed`` counts non-numeric cells
-    in a number-typed column ("6+"), which every numeric stat excludes.
+    The first thing to run on a new extract. It gives the same figures
+    Scelo IDE shows above each column: for numbers the five-number summary
+    (min, lower quartile, median, upper quartile, max), the mean, the
+    Tukey outlier fences and how many values lie outside them; for text
+    the most common values; for dates the range and the count per year.
+
+    Parameters
+    ----------
+    df : DataFrame
+        The data, one column per variable. Any pandas dtypes.
+    columns : sequence of str, optional
+        The columns to summarise. Default: every column.
+
+    Returns
+    -------
+    Table
+        One row per column. Only the columns that apply to at least one
+        variable are present:
+
+        * ``column``: the column name.
+        * ``type``: ``number``, ``date``, ``string`` or ``bool`` (see
+          :func:`column_type`).
+        * ``count``: number of rows.
+        * ``missing``, ``missing_pct``: missing cells (null or empty
+          string) as a count and as a share between 0 and 1.
+        * ``unique``: distinct non-missing values.
+        * ``mixed``: cells that are not numbers in a number-typed column
+          (``"6+"``); every numeric figure leaves them out.
+        * ``min``, ``q1``, ``median``, ``mean``, ``q3``, ``max``: the
+          distribution of a numeric column.
+        * ``lo_fence``, ``hi_fence``, ``outliers``: the Tukey fences
+          (q1 − 1.5·IQR and q3 + 1.5·IQR, IQR being the interquartile
+          range q3 − q1) and the number of values outside them.
+        * ``box_lo``, ``box_hi``: the box-plot whisker ends (the extreme
+          values inside the fences).
+        * ``quintiles``: the 20th, 40th, 60th and 80th percentiles (5 or
+          more values).
+        * ``histogram``: counts in 12 equal-width intervals from min to
+          max.
+        * ``top_values``: the most common values with their counts, up
+          to 8 (text and boolean columns).
+        * ``date_min``, ``date_max``, ``year_histogram``: first date, last
+          date and rows per year (date columns).
+
+        The notes give the total of missing cells and name any column
+        with ``mixed`` cells.
+
+    Examples
+    --------
+    >>> sc.profile(sc.sample("claims"))[["column", "type", "missing"]].head(2).values.tolist()
+    [['policy_id', 'string', 0], ['origin_year', 'number', 0]]
     """
     cols = list(columns) if columns is not None else list(df.columns)
     metas = [_profile_column(df[c]) for c in cols]
@@ -312,12 +569,59 @@ def profile(df: pd.DataFrame, columns: Optional[Sequence[str]] = None) -> Table:
 
 @tool
 def describe(df: pd.DataFrame, columns: Optional[Sequence[str]] = None, top: Optional[int] = None) -> Table:
-    """Descriptive statistics for every numeric column, ranked by coefficient of variation.
+    """Compute descriptive statistics (mean, spread, quartiles, shape, normality) for every numeric column, most variable column first.
 
-    Columns: n, miss %, mean, sd (Bessel), se, cv, min, q1, median, q3, max,
-    iqr, skewness (G1), kurtosis (G2), jarque_bera, jb_p. Columns whose mean
-    is ≈ 0 (CV undefined) rank last, by sd among themselves. ``top=n`` keeps
-    the first n rows, the way the IDE's report shows five and lists the rest.
+    Rows are ranked by the coefficient of variation (CV: standard
+    deviation divided by the absolute mean), so the columns that vary most
+    relative to their own size come first and a premium held in cents
+    cannot outrank a loss ratio merely because its numbers are bigger.
+    Columns whose mean is about 0 (CV undefined) come last, ordered by
+    standard deviation. Boolean, date and text columns are skipped; number
+    text in a text column is read as numbers.
+
+    ``sc.summary`` is another name for this function.
+
+    Parameters
+    ----------
+    df : DataFrame
+        The data. Any pandas dtypes.
+    columns : sequence of str, optional
+        The columns to consider. Default: every column (the non-numeric
+        ones are skipped).
+    top : int, optional
+        Keep only the first ``top`` rows of the ranking. Default: all.
+
+    Returns
+    -------
+    Table
+        One row per numeric column:
+
+        * ``column``: the column name.
+        * ``n``: number of usable (finite numeric) values.
+        * ``missing``, ``missing_pct``: rows without a usable value, as a
+          count and as a share between 0 and 1.
+        * ``mean``; ``sd``: sample standard deviation (divisor n − 1);
+          ``se``: standard error of the mean, sd/√n; ``cv``: coefficient
+          of variation, sd/|mean|.
+        * ``min``, ``q1``, ``median``, ``q3``, ``max``; ``iqr``:
+          interquartile range, q3 − q1 (type-7 quantiles).
+        * ``skewness``: adjusted Fisher-Pearson G1 (see :func:`skew`);
+          ``kurtosis``: adjusted excess kurtosis G2 (see :func:`kurt`).
+        * ``jarque_bera``, ``jb_p``: the Jarque-Bera normality statistic
+          and its p-value (see :func:`jarque_bera`; empty below 8 values).
+
+        The notes name the column with the widest relative spread and
+        count the columns that are more than 10 % missing.
+
+    Raises
+    ------
+    ValueError
+        No numeric column was found.
+
+    Examples
+    --------
+    >>> sc.describe(sc.sample("claims"))["column"].tolist()
+    ['paid', 'incurred', 'dev_period', 'age', 'origin_year']
     """
     cols = list(columns) if columns is not None else list(df.columns)
     total = len(df)
@@ -367,13 +671,52 @@ summary = describe
 # ── small Stata-flavoured helpers ─────────────────────────────────────────
 
 def types(df: pd.DataFrame) -> pd.Series:
-    """Scelo type (number / date / string / bool) of every column."""
+    """Report what kind of data each column of a frame holds: number, date, string or bool.
+
+    Parameters
+    ----------
+    df : DataFrame
+        The data. Any pandas dtypes.
+
+    Returns
+    -------
+    Series
+        Named ``type`` and indexed by column name, each value one of
+        ``"number"``, ``"date"``, ``"string"``, ``"bool"`` as
+        :func:`column_type` decides it.
+
+    Examples
+    --------
+    >>> sc.types(sc.sample("claims"))["paid"]
+    'number'
+    """
     df = plain_frame(df)
     return pd.Series({c: column_type(df[c]) for c in df.columns}, name="type")
 
 
 def missing(df: pd.DataFrame) -> pd.DataFrame:
-    """Missing (null or empty-string) count and share per column, worst first."""
+    """Count the missing cells in each column, worst column first.
+
+    A cell is missing when it is null (``None``, NaN, ``pd.NA``, NaT) or
+    an empty string.
+
+    Parameters
+    ----------
+    df : DataFrame
+        The data. Any pandas dtypes.
+
+    Returns
+    -------
+    DataFrame
+        Indexed by column name, with ``missing`` (the count) and ``pct``
+        (the share of rows, between 0 and 1), sorted by ``missing`` from
+        most to least.
+
+    Examples
+    --------
+    >>> sc.missing(sc.sample("claims")).index[0]
+    'incurred'
+    """
     df = plain_frame(df)
     m = df.apply(lambda s: int(s.map(_is_missing).sum()))
     out = pd.DataFrame({"missing": m, "pct": m / len(df) if len(df) else 0.0})
@@ -381,13 +724,64 @@ def missing(df: pd.DataFrame) -> pd.DataFrame:
 
 
 def unique(df: pd.DataFrame) -> pd.Series:
-    """Distinct non-missing values per column."""
+    """Count the distinct values in each column, leaving missing cells out.
+
+    Parameters
+    ----------
+    df : DataFrame
+        The data. Any pandas dtypes.
+
+    Returns
+    -------
+    Series
+        Indexed by column name: the number of different non-missing values
+        (null and empty-string cells are not counted).
+
+    Examples
+    --------
+    >>> int(sc.unique(sc.sample("claims"))["origin_year"])
+    7
+    """
     df = plain_frame(df)
     return df.apply(lambda s: s[~s.map(_is_missing)].map(lambda v: str(v) if not isinstance(v, (int, float)) else v).nunique())
 
 
 def tab(df: pd.DataFrame, col: str, by: Optional[str] = None, *, pct: bool = False, margins: bool = True) -> pd.DataFrame:
-    """One- or two-way frequency table (Stata's ``tab``): ``tab(df, "line")`` or ``tab(df, "line", "sex")``."""
+    """Count the rows for each value of a column, or for each combination of two columns (a frequency table, like Stata's ``tab``).
+
+    Parameters
+    ----------
+    df : DataFrame
+        The data.
+    col : str
+        The column to tabulate (the rows of the table).
+    by : str, optional
+        A second column to cross it with (the columns of the table).
+        Default: a one-way table of ``col`` alone.
+    pct : bool, default False
+        For a two-way table: False gives counts; True gives row
+        percentages (each row of the table adds to 100). A one-way table
+        always shows both the count and the percentage.
+    margins : bool, default True
+        For a two-way table: True adds the totals, labelled ``All`` (a
+        row and a column of totals for counts; with ``pct=True`` a row
+        giving the overall split). False leaves them out.
+
+    Returns
+    -------
+    DataFrame
+        One-way: indexed by the values of ``col``, most frequent first
+        (missing cells counted as a value of their own), with ``count``
+        and ``pct`` (percentage of all rows, 0 to 100). Two-way: one row
+        per value of ``col`` and one column per value of ``by``.
+
+    Examples
+    --------
+    >>> sc.tab(sc.sample("claims"), "line")["count"].tolist()
+    [18, 16, 16, 15, 14]
+    >>> int(sc.tab(sc.sample("claims"), "line", "sex").loc["All", "All"])
+    79
+    """
     df = plain_frame(df[[col] if by is None or by == col else [col, by]])
     if by is None:
         vc = df[col].value_counts(dropna=False)
@@ -399,21 +793,105 @@ def tab(df: pd.DataFrame, col: str, by: Optional[str] = None, *, pct: bool = Fal
 
 
 def corr(df: pd.DataFrame, method: str = "pearson", min_abs: float = 0.0) -> pd.DataFrame:
-    """Correlation matrix of the numeric columns; ``min_abs`` blanks weaker cells."""
+    """Compute the correlation between every pair of numeric columns.
+
+    Only columns with a numeric dtype are used (booleans and text are left
+    out). Each pair is correlated over the rows where both values are
+    present.
+
+    Parameters
+    ----------
+    df : DataFrame
+        The data.
+    method : str, default "pearson"
+        Which correlation coefficient:
+
+        * ``"pearson"``: the usual linear correlation.
+        * ``"spearman"``: rank correlation; picks up any monotone
+          relationship and is not thrown by outliers.
+        * ``"kendall"``: Kendall's tau, a rank correlation based on
+          concordant and discordant pairs.
+    min_abs : float, default 0.0
+        Hide weak correlations: cells whose absolute value is below this
+        become NaN, so the strong ones stand out. 0 keeps everything.
+
+    Returns
+    -------
+    DataFrame
+        A square matrix with the numeric column names on both axes and
+        values between −1 and 1.
+
+    Examples
+    --------
+    >>> sc.corr(sc.sample("claims"), min_abs=0.5).shape
+    (5, 5)
+    """
     df = plain_frame(df)
     c = df[numeric_columns(df)].corr(method=method)
     return c.where(c.abs() >= min_abs) if min_abs > 0 else c
 
 
 def outliers(df: pd.DataFrame, col: str, k: float = 1.5) -> pd.DataFrame:
-    """Rows where ``col`` sits outside the Tukey fences (the IDE's outlier-dot filter)."""
+    """Return the rows whose value in one column is an outlier: outside the Tukey fences of that column.
+
+    The fences are q1 − k·IQR and q3 + k·IQR (q1 and q3 the quartiles, IQR
+    the interquartile range q3 − q1; see :func:`fences`). Rows where the
+    value is missing or not a number are not outliers.
+
+    Parameters
+    ----------
+    df : DataFrame
+        The data.
+    col : str
+        The numeric column to test.
+    k : float, default 1.5
+        How many interquartile ranges beyond the quartiles a value must
+        lie to count. 1.5 is the usual box-plot rule; 3 keeps only the
+        extreme ones.
+
+    Returns
+    -------
+    DataFrame
+        The rows of ``df`` (all columns, original index) whose ``col`` is
+        below the lower fence or above the upper fence.
+
+    Examples
+    --------
+    >>> len(sc.outliers(sc.sample("claims"), "paid"))
+    2
+    """
     lo, hi = fences(df[col], k)
     v = pd.to_numeric(plain(df[col]), errors="coerce")
     return df[(v < lo) | (v > hi)]
 
 
 def inliers(df: pd.DataFrame, col: str, k: float = 1.5) -> pd.DataFrame:
-    """Rows where ``col`` is inside the Tukey fences (complement of :func:`outliers`); nulls are kept."""
+    """Return the rows whose value in one column is not an outlier: the rows :func:`outliers` leaves behind.
+
+    Rows where the value is missing or not a number are kept, so
+    ``inliers`` and ``outliers`` together always give back every row.
+
+    Parameters
+    ----------
+    df : DataFrame
+        The data.
+    col : str
+        The numeric column to test.
+    k : float, default 1.5
+        The fence multiplier, as in :func:`outliers` (1.5 is the usual
+        box-plot rule).
+
+    Returns
+    -------
+    DataFrame
+        The rows of ``df`` (all columns, original index) whose ``col`` is
+        within the fences or missing.
+
+    Examples
+    --------
+    >>> len(sc.inliers(sc.sample("claims"), "paid"))
+    77
+    """
     lo, hi = fences(df[col], k)
     v = pd.to_numeric(plain(df[col]), errors="coerce")
     return df[~((v < lo) | (v > hi))]

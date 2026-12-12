@@ -13,16 +13,24 @@ sc_to_incremental(tri)
 sc_to_cumulative(tri)
 }
 \arguments{
-\item{tri}{A triangle (see \code{\link[=sc_triangle]{sc_triangle()}}) or a numeric matrix.}
+\item{tri}{A triangle: rows are origin periods, columns are development
+lags, \code{NA} where a cell is not yet observed. One made by \code{\link[=sc_triangle]{sc_triangle()}}
+or \code{\link[=sc_from_wide]{sc_from_wide()}} answers from the form it was built in; a plain data
+frame or matrix is judged cumulative when no row ever decreases from one
+lag to the next.}
 }
 \value{
-A logical for \code{sc_is_cumulative()}; a triangle otherwise.
+\code{sc_is_cumulative()}: \code{TRUE} for cumulative, \code{FALSE} for
+incremental. \code{sc_to_incremental()} and \code{sc_to_cumulative()}: a
+\code{scelo_table} triangle in the form asked for (the input itself when it
+is already in that form).
 }
 \description{
-\code{sc_is_cumulative()} reads the triangle's \code{cumulative} attribute, or for a
-plain matrix checks that no row ever decreases. \code{sc_to_incremental()} and
-\code{sc_to_cumulative()} convert (and return the input unchanged when it is
-already in that form).
+\code{sc_is_cumulative()} tells whether a triangle holds cumulative amounts
+(each cell is the total up to that lag) or incremental ones (the amount in
+that lag alone). \code{sc_to_incremental()} converts a cumulative triangle to
+an incremental one, and \code{sc_to_cumulative()} the other way, by taking
+differences or running totals along development.
 }
 \examples{
 tri <- sc_triangle(sc_sample("claims"))

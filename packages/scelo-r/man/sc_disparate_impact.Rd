@@ -10,21 +10,35 @@ sc_disparate_impact(df, pred, group, threshold = 0.5)
 sc_parity(df, pred, group, threshold = 0.5)
 }
 \arguments{
-\item{df}{A data frame.}
+\item{df}{A data frame with one row per case.}
 
-\item{pred}{Score or decision column.}
+\item{pred}{Column holding a 0 / 1 decision, or a score. When any value
+lies strictly between 0 and 1, or above 1, the column is read as a score
+and cut at \code{threshold} (the same reading as \code{\link[=sc_fairness]{sc_fairness()}}); otherwise
+its 0 / 1 values are averaged as they are.}
 
-\item{group}{Protected-group column.}
+\item{group}{Column holding the group of each case. Its values are read
+as text labels.}
 
-\item{threshold}{Decision threshold for a score.}
+\item{threshold}{The score at or above which the decision is positive.
+Not used when \code{pred} is already a 0 / 1 decision.}
 }
 \value{
-A named numeric vector, one entry per group (sorted), max = 1.
+A named numeric vector with one value per group, named by the
+group's label in sorted order: its selection rate divided by the highest
+selection rate. The highest is 1.
 }
 \description{
-Selection rate of each group relative to the best-off group (a score is
-thresholded at \code{threshold} when it has values strictly between 0 and 1).
-\code{sc_parity()} is an alias.
+Divides each group's selection rate by the highest group's: the ratio the
+four-fifths rule tests.
+}
+\details{
+The selection rate of a group is the share of its cases with a positive
+decision. Disparate impact is that rate divided by the rate of the group
+selected most often, so the most-selected group scores 1 and the others
+score between 0 and 1. Under the four-fifths rule a ratio below 0.8 calls
+for an explanation. \code{sc_parity()} is another name for this function;
+\code{\link[=sc_fairness]{sc_fairness()}} gives the same ratio beside the other group measures.
 }
 \examples{
 df <- data.frame(g = rep(c("a", "b"), 50), score = rep(c(0.7, 0.4, 0.8, 0.3), 25))

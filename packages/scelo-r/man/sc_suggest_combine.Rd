@@ -2,24 +2,38 @@
 % Please edit documentation in R/combine.R
 \name{sc_suggest_combine}
 \alias{sc_suggest_combine}
-\title{The IDE's combine suggestion}
+\title{Say how datasets should be combined}
 \usage{
-sc_suggest_combine(base, other)
+sc_suggest_combine(base, ...)
 }
 \arguments{
-\item{base, other}{Two data frames.}
+\item{base}{The first data frame, or all of them as one list.}
+
+\item{...}{The data frames to add, in order. Any number.}
 }
 \value{
-A one-row \code{scelo_table}: \code{strategy}, \code{key}, \code{right_key},
-\code{confidence}, \code{dedupe_exact}, \code{schema_overlap}, \code{shared_columns},
-\code{candidate_keys}.
+A \code{scelo_table} with one row per added dataset: \code{strategy}
+(\code{"append"} or \code{"join-left"}), \code{key} and \code{right_key} (the join columns
+in the base and in the added dataset, \code{NA} for an append), \code{confidence}
+(0 to 1: 0.7 and over is high, 0.4 and over medium), \code{dedupe_exact}
+(whether exact duplicate rows would be dropped), \code{schema_overlap} (share
+of columns the two have in common), \code{shared_columns} and
+\code{candidate_keys}. With more than one added dataset a \code{dataset} column
+numbers them from 2. \code{attr(, "keys")} holds the scored candidate keys of
+the first step, \code{attr(, "steps")} of every step.
 }
 \description{
-Strategy (\code{append} / \code{join-left}), key, schema overlap and confidence
-for combining two frames, with the candidate keys in \code{attr(, "keys")}.
+Says whether two or more datasets should be appended or joined, and
+shows the evidence. Each added dataset is compared with what has been
+combined so far. It is appended (rows added below) when at least 80\\% of
+the columns line up, and joined (columns added alongside) when the two
+share a column that is at least 90\\% unique and whose values overlap by at
+least 50\\%. This is the decision \code{\link[=sc_combine]{sc_combine()}} takes; nothing is
+combined here.
 }
 \examples{
 a <- data.frame(policy_id = c("P1", "P2", "P3"), premium = 1:3)
 b <- data.frame(Policy_ID = c("P1", "P2", "P2", "P4"), claims = 0:3, premium = 9)
 sc_suggest_combine(a, b)
+sc_suggest_combine(a, b, data.frame(policy_id = c("P1", "P3"), paid = 5:6))
 }

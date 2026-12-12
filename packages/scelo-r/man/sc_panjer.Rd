@@ -7,20 +7,31 @@
 sc_panjer(frequency, severity, ...)
 }
 \arguments{
-\item{frequency}{"poisson", "negbin" or "binomial".}
+\item{frequency}{Name of the claim-count distribution: \code{"poisson"},
+\code{"negbin"} (also \code{"nbinom"} or \code{"negative-binomial"}) or \code{"binomial"}.}
 
-\item{severity}{Severity pmf on the lattice 0, h, 2h, ...}
+\item{severity}{The claim-size probabilities on the grid: element j + 1 is
+P(X = j·h). They should sum to 1. The result is on the same grid.}
 
-\item{...}{Frequency parameters: \code{lam} (poisson), \code{r} and \code{beta}
-(negbin, mean r * beta), \code{m} and \code{q} (binomial).}
+\item{...}{The claim-count parameters by name: \code{lam} (Poisson mean); \code{r}
+and \code{beta} (negative binomial, mean r·beta); \code{m} and \code{q} (binomial: m
+risks, claim probability q).}
 }
 \value{
-The aggregate pmf, same length as \code{severity}.
+The probabilities of the total, same length as \code{severity}: element
+s + 1 is P(S = s·h). Probability beyond the end of the grid is left out,
+so a sum well below 1 means the grid is too short.
 }
 \description{
-The aggregate pmf on the severity lattice for a poisson / negbin /
-binomial frequency (the (a, b, 0) class), given the discretised severity
-pmf (see \code{\link[=sc_aggregate_loss]{sc_aggregate_loss()}}, which builds the lattice for you).
+Computes the probability distribution of total claims by the Panjer
+recursion, from a claim-count distribution and a claim-size distribution
+already placed on an equally spaced grid. The total is
+S = X1 + ... + XN, with N the number of claims and X the size of one
+claim. The recursion is exact for a claim size that takes only the values
+0, h, 2h, ... and a claim count that is Poisson, negative binomial or
+binomial (the (a, b, 0) class). \code{\link[=sc_aggregate_loss]{sc_aggregate_loss()}} builds the grid for
+you and reports the risk measures; use \code{sc_panjer()} when you want the
+whole distribution.
 }
 \examples{
 f <- c(0, 0.5, 0.3, 0.2, rep(0, 60))

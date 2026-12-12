@@ -7,8 +7,14 @@
 sc_samples()
 }
 \value{
-A data frame of key, title, about.
+A data frame with one row per sample: \code{key} (the name to pass to
+\code{\link[=sc_sample]{sc_sample()}}), \code{title} and \code{about} (what the data is and how many rows
+it has).
 }
 \description{
-The same six samples Scelo IDE offers, byte-identical.
+Lists the sample datasets that ship with the package (the same six Scelo
+IDE offers, byte-identical).
+}
+\examples{
+sc_samples()$key
 }

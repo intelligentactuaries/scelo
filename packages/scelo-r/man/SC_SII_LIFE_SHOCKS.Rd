@@ -10,7 +10,12 @@ A named numeric vector.
 SC_SII_LIFE_SHOCKS
 }
 \description{
-mortality +15 \%, longevity -20 \%, lapse up / down 50 \%, mass lapse 40 \%,
-expenses +10 \% with +1 \% p.a. inflation, CAT +0.15 \% mortality in year 1
-(Delegated Regulation, Arts. 137-143).
+The Solvency II standard-formula stresses for life underwriting risk that
+\code{\link[=sc_scr_life]{sc_scr_life()}} applies (Delegated Regulation (EU) 2015/35, Articles 137
+to 143): \code{mortality} (+15 \% on every mortality rate), \code{longevity} (-20 \%
+on every mortality rate), \code{lapse_up} and \code{lapse_down} (+50 \% and -50 \% on
+the lapse rate), \code{lapse_mass} (40 \% of policies lapse at once), \code{expense}
+(+10 \% on expenses), \code{expense_inflation} (1 \% a year more expense
+inflation) and \code{cat} (0.0015 added to mortality rates in the first year:
+the catastrophe stress).
 }
